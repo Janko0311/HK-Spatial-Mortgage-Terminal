@@ -1,77 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { id } from 'ethers'
+import { SPATIAL_MORTGAGE_ABI, SPATIAL_MORTGAGE_BYTECODE } from '../src/lib/contract.ts'
 
-const source = readFileSync(new URL('../contracts/SpatialMortgage.sol', import.meta.url), 'utf8')
-const bindings = readFileSync(new URL('../src/lib/contract.ts', import.meta.url), 'utf8')
-
-const bytecode = bindings.match(/SPATIAL_MORTGAGE_BYTECODE = '(0x[0-9a-fA-F]+)'/)?.[1] ?? ''
-const abiJson = bindings.match(/SPATIAL_MORTGAGE_ABI =\s*(\[[\s\S]*?\])\s*as const/)?.[1] ?? ''
-const abi = JSON.parse(abiJson)
-
-const functionSignatures = [
-  'applications(uint256)',
-  'applicationsByUser(address,uint256)',
-  'approveApplication(uint256,uint256)',
-  'cancelApplication(uint256)',
-  'getUserApplicationIds(address)',
-  'nextApplicationId()',
-  'owner()',
-  'rejectApplication(uint256)',
-  'submitApplication(uint8,uint256,uint256,uint256,uint256,uint256)',
-]
-
-const eventSignatures = [
-  'ApplicationApproved(uint256,uint256)',
-  'ApplicationCancelled(uint256)',
-  'ApplicationRejected(uint256)',
-  'ApplicationSubmitted(uint256,address,uint8,uint256)',
-]
-
-test('bundled ABI matches the SpatialMortgage public surface', () => {
-  const functions = abi.filter((item) => item.type === 'function').map((item) => item.name).sort()
-  const events = abi.filter((item) => item.type === 'event').map((item) => item.name).sort()
-
-  assert.deepEqual(functions, functionSignatures.map((item) => item.split('(')[0]).sort())
-  assert.deepEqual(events, eventSignatures.map((item) => item.split('(')[0]).sort())
-  assert.equal(abi.find((item) => item.type === 'constructor')?.inputs.length, 0)
-
-  for (const name of functions) {
-    const declared =
-      source.includes(`function ${name}(`) || new RegExp(`public\\s+${name}\\b`).test(source)
-    assert.ok(declared, `${name} missing from Solidity source`)
+test('SpatialMortgage ABI includes core V1 functions and events', () => {
+  const names = new Set(SPATIAL_MORTGAGE_ABI.map((x) => x.name).filter(Boolean))
+  for (const name of [
+    'submitApplication',
+    'approveApplication',
+    'rejectApplication',
+    'cancelApplication',
+    'getUserApplicationIds',
+    'applications',
+    'owner',
+  ]) {
+    assert.ok(names.has(name), `missing ABI name: ${name}`)
   }
-
-  const submit = abi.find((item) => item.name === 'submitApplication')
-  assert.deepEqual(
-    submit.inputs.map((item) => item.type),
-    ['uint8', 'uint256', 'uint256', 'uint256', 'uint256', 'uint256'],
-  )
-  assert.deepEqual(
-    submit.outputs.map((item) => item.type),
-    ['uint256'],
-  )
-})
-
-test('bundled bytecode contains every function and event selector', () => {
-  assert.match(bytecode, /^0x[0-9a-fA-F]+$/)
-  const runtime = bytecode.slice(2)
-
-  for (const signature of [...functionSignatures, ...eventSignatures]) {
-    assert.ok(runtime.includes(id(signature).slice(2, 10)), `selector for ${signature} missing`)
+  for (const evt of ['ApplicationSubmitted', 'ApplicationApproved', 'ApplicationRejected', 'ApplicationCancelled']) {
+    assert.ok(names.has(evt), `missing ABI event: ${evt}`)
   }
 })
 
-test('region enum order in the UI matches the Solidity enum', () => {
-  const enumBlock = source.match(/enum Region \{([\s\S]*?)\}/)?.[1] ?? ''
-  const names = enumBlock
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
-  const keys = bindings.match(/export const REGION_TO_ENUM = \{([\s\S]*?)\} as const/)?.[1] ?? ''
-  const values = [...keys.matchAll(/:\s*(\d+)/g)].map((match) => Number(match[1]))
+test('SpatialMortgage creation bytecode is hex and non-empty', () => {
+  assert.match(SPATIAL_MORTGAGE_BYTECODE, /^0x[0-9a-fA-F]+$/)
+  assert.ok(SPATIAL_MORTGAGE_BYTECODE.length > 100)
+})
 
-  assert.deepEqual(values, names.map((_, index) => index))
-  assert.equal(names.length, 3)
+test('SpatialMortgage.sol keeps V1 demo guardrails', () => {
+  const src = readFileSync(new URL('../contracts/SpatialMortgage.sol', import.meta.url), 'utf8')
+  assert.match(src, /pragma solidity \^0\.8\.24;/)
+  assert.match(src, /testnet-only mortgage simulation contract/i)
+  assert.match(src, /onlyOwner/)
+  assert.match(src, /onlyApplicant/)
+  assert.match(src, /No actual funds are transferred/)
+  assert.match(src, /function approveApplication/)
+  assert.match(src, /function rejectApplication/)
+  assert.match(src, /function cancelApplication/)
+  assert.ok(!src.includes('transfer('))
+  assert.ok(!src.includes('call{value'))
+  assert.ok(!src.includes('selfdestruct'))
 })

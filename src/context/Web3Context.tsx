@@ -166,21 +166,38 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
     }
 
     const handleChainChanged = async () => {
-      try {
-        const browserProvider = new BrowserProvider(window.ethereum!)
-        setProvider(browserProvider)
-        const activeChainId = await readWalletState(browserProvider)
-        if (activeChainId !== SEPOLIA_CHAIN_ID_HEX) {
+    try {
+      const browserProvider = new BrowserProvider(window.ethereum!)
+      setProvider(browserProvider)
+      const activeChainId = await readWalletState(browserProvider)
+      if (activeChainId !== SEPOLIA_CHAIN_ID_HEX) {
+        setUiError('Wrong Network', 'Sepolia is required. Attempting to switch MetaMask back to Sepolia.')
+        try {
           await ensureSepolia()
+          const refreshedProvider = new BrowserProvider(window.ethereum!)
+          setProvider(refreshedProvider)
+          const refreshedChainId = await readWalletState(refreshedProvider)
+          if (refreshedChainId !== SEPOLIA_CHAIN_ID_HEX) {
+            setUiError('Wrong Network', 'MetaMask must be on Sepolia Testnet (chain 11155111). Protected actions remain disabled.')
+          }
+        } catch (switchError: any) {
+          if (switchError?.code === 4001) {
+            setUiError('Wrong Network', 'Sepolia is required. Approve the network switch in MetaMask; protected actions are disabled until then.')
+          } else {
+            setUiError('Network Update Failed', 'Could not switch to Sepolia. Protected actions remain disabled until Sepolia is active.')
+          }
         }
-      } catch (err: any) {
-        if (err?.code === 4001) {
-          setUiError('Wrong Network', 'Sepolia is required. Approve the network switch in MetaMask.')
-        } else {
-          setUiError('Network Update Failed', 'Could not refresh network data.')
-        }
+      } else {
+        clearError()
+      }
+    } catch (err: any) {
+      if (err?.code === 4001) {
+        setUiError('Wrong Network', 'Sepolia is required. Approve the network switch in MetaMask.')
+      } else {
+        setUiError('Network Update Failed', 'Could not refresh network data.')
       }
     }
+  }
 
     window.ethereum.on('accountsChanged', handleAccountsChanged)
     window.ethereum.on('chainChanged', handleChainChanged)

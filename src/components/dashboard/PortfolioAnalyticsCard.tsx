@@ -50,21 +50,23 @@ export function PortfolioAnalyticsCard() {
       const lastId = nextId < MAX_ROWS + 1n ? nextId : MAX_ROWS + 1n
       const records: ApplicationRecord[] = []
 
-      for (let id = 1n; id < lastId; id += 1n) {
-        const app = await contract.applications(id)
-        if (loadId !== activeLoadRef.current) return
-        const propertyValue = Number(app.propertyValueHKD)
-        const requested = Number(app.requestedLoanHKD)
-        const approved = Number(app.approvedLoanHKD)
-        const statusNumber = Number(app.status)
+        for (let id = 1n; id < lastId; id += 1n) {
+          const app = await contract.applications(id)
+          if (loadId !== activeLoadRef.current) return
+          const propertyValue = BigInt(app.propertyValueHKD)
+          const requested = BigInt(app.requestedLoanHKD)
+          const approved = BigInt(app.approvedLoanHKD)
+          const statusNumber = Number(app.status)
+          const ltvPercent =
+            propertyValue > 0n ? Number((requested * 10000n) / propertyValue) / 100 : 0
 
-        records.push({
-          requestedHKD: requested,
-          approvedHKD: approved,
-          ltvPercent: propertyValue > 0 ? (requested / propertyValue) * 100 : 0,
-          status: ['Pending', 'Approved', 'Rejected', 'Cancelled'][statusNumber] ?? 'Pending',
-        })
-      }
+          records.push({
+            requestedHKD: Number(requested),
+            approvedHKD: Number(approved),
+            ltvPercent,
+            status: ['Pending', 'Approved', 'Rejected', 'Cancelled'][statusNumber] ?? 'Pending',
+          })
+        }
 
       if (loadId !== activeLoadRef.current) return
       setMetrics(summarizeApplications(records))
@@ -145,7 +147,8 @@ export function PortfolioAnalyticsCard() {
           </div>
           <p className="mt-4 text-[11px] leading-5 text-slate-500">
             Reads up to {Number(MAX_ROWS)} applications from the deployed V1 registry.
-            TVL is the sum of approved HKD figures — no funds are escrowed.
+            TVL is the sum of approved HKD figures — no funds are escrowed. V1 is a
+            centralized demo admin registry; approvals are not underwriting decisions.
           </p>
         </>
       )}

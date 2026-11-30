@@ -269,8 +269,8 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
         gasEth: Number(formatEther(gasWei)).toFixed(6),
         explorerUrl: `https://sepolia.etherscan.io/tx/${tx.hash}`,
         rwaStatus: highLtv
-          ? 'Flagged for Manual Underwriting'
-          : 'Within 70% reference LTV · no NFT escrow',
+          ? 'Above 70% demo reference threshold · manual review in production'
+          : 'Within 70% demo reference threshold · no collateral/NFT escrow in V1',
       })
       setStatus('done')
     } catch (err: any) {
@@ -628,7 +628,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                       <span className="mono text-white">{receipt.gasEth} ETH</span>
                     </div>
                     <div className="flex items-start justify-between gap-3">
-                      <span className="text-slate-400">Collateral Lock (V2 Preview):</span>
+                      <span className="text-slate-400">Collateral status (V1 simulation):</span>
                       <span className="mono text-right text-white">{receipt.rwaStatus}</span>
                     </div>
                   </div>
@@ -641,8 +641,9 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     {receipt.txHash} <ExternalLink className="ml-1 h-3 w-3 shrink-0" />
                   </a>
                   <p className="mt-3 text-[11px] leading-5 text-emerald-200/70">
-                    Tiny Sepolia gas, arbitrary recorded loan — the V1 registry stores
-                    figures verbatim and performs no underwriting.
+                    Tiny Sepolia gas, arbitrary recorded loan — V1 stores figures verbatim,
+                    performs no underwriting, holds no funds/collateral, and owner approval
+                    is centralized for demo purposes only.
                   </p>
                 </div>
               )}
