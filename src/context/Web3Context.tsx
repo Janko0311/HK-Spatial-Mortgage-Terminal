@@ -46,9 +46,11 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
     const network = await browserProvider.getNetwork()
     const walletBalance = await browserProvider.getBalance(userAddress)
 
+    const chainIdHex = `0x${network.chainId.toString(16)}`
     setAddress(userAddress)
-    setChainId(`0x${network.chainId.toString(16)}`)
+    setChainId(chainIdHex)
     setBalance(ethers.formatEther(walletBalance))
+    return chainIdHex
   }, [])
 
   const ensureSepolia = useCallback(async () => {
@@ -97,7 +99,10 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
       const browserProvider = new BrowserProvider(window.ethereum)
       setProvider(browserProvider)
 
-      await readWalletState(browserProvider)
+      const activeChainId = await readWalletState(browserProvider)
+      if (activeChainId !== SEPOLIA_CHAIN_ID_HEX) {
+        setUiError('Wrong Network', 'MetaMask must be on Sepolia Testnet (chain 11155111).')
+      }
     } catch (err: any) {
       if (err?.code === 4001) {
         setUiError('Request Rejected', 'You rejected the MetaMask request.')
@@ -113,19 +118,48 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
   }, [ensureSepolia, readWalletState])
 
   useEffect(() => {
+    if (!window.ethereum?.request) return
+
+    let cancelled = false
+    window.ethereum
+      .request({ method: 'eth_accounts' })
+      .then(async (accounts: unknown) => {
+        if (cancelled || !Array.isArray(accounts) || accounts.length === 0) return
+        const browserProvider = new BrowserProvider(window.ethereum!)
+        if (cancelled) return
+        setProvider(browserProvider)
+        const activeChainId = await readWalletState(browserProvider)
+        if (!cancelled && activeChainId !== SEPOLIA_CHAIN_ID_HEX) {
+          setUiError('Wrong Network', 'MetaMask must be on Sepolia Testnet (chain 11155111).')
+        }
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+    }
+  }, [readWalletState])
+
+  useEffect(() => {
     if (!window.ethereum?.on) return
 
     const handleAccountsChanged = async (accounts: string[]) => {
       if (!accounts.length) {
         setAddress(null)
         setBalance(null)
+        setChainId(null)
+        setProvider(null)
+        setSigner(null)
         return
       }
 
       try {
         const browserProvider = new BrowserProvider(window.ethereum!)
         setProvider(browserProvider)
-        await readWalletState(browserProvider)
+        const activeChainId = await readWalletState(browserProvider)
+        if (activeChainId !== SEPOLIA_CHAIN_ID_HEX) {
+          setUiError('Wrong Network', 'MetaMask must be on Sepolia Testnet (chain 11155111).')
+        }
       } catch {
         setUiError('Account Update Failed', 'Could not refresh wallet account data.')
       }
@@ -135,9 +169,16 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
       try {
         const browserProvider = new BrowserProvider(window.ethereum!)
         setProvider(browserProvider)
-        await readWalletState(browserProvider)
-      } catch {
-        setUiError('Network Update Failed', 'Could not refresh network data.')
+        const activeChainId = await readWalletState(browserProvider)
+        if (activeChainId !== SEPOLIA_CHAIN_ID_HEX) {
+          await ensureSepolia()
+        }
+      } catch (err: any) {
+        if (err?.code === 4001) {
+          setUiError('Wrong Network', 'Sepolia is required. Approve the network switch in MetaMask.')
+        } else {
+          setUiError('Network Update Failed', 'Could not refresh network data.')
+        }
       }
     }
 
@@ -148,7 +189,7 @@ export function Web3Provider({ children }: { children: React.ReactNode }) {
       window.ethereum?.removeListener?.('accountsChanged', handleAccountsChanged)
       window.ethereum?.removeListener?.('chainChanged', handleChainChanged)
     }
-  }, [readWalletState])
+  }, [ensureSepolia, readWalletState])
 
   useEffect(() => {
     if (!provider) {

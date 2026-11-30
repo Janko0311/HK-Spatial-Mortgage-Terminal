@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   amortizationSchedule,
   assessRisk,
+  calculateEffectiveLoan,
   calculateHealthFactor,
   calculateLtv,
   calculateRepayment,
@@ -20,6 +21,19 @@ test('calculateRepayment guards invalid terms', () => {
   const zeroIncome = calculateRepayment({ principal: 1_000_000, annualRate: 0.035, tenorYears: 30, monthlyIncome: 0 })
   assert.equal(zeroIncome.months, 360)
   assert.equal(zeroIncome.dsrPercent, 0)
+
+  const extremeTenor = calculateRepayment({ principal: 1_000_000, annualRate: 0.035, tenorYears: 101, monthlyIncome: 40_000 })
+  assert.equal(extremeTenor.months, 0)
+  assert.equal(extremeTenor.monthlyPayment, 0)
+
+  const boundaryTenor = calculateRepayment({ principal: 1_000_000, annualRate: 0.035, tenorYears: 100, monthlyIncome: 40_000 })
+  assert.equal(boundaryTenor.months, 1200)
+  assert.ok(Number.isFinite(boundaryTenor.monthlyPayment))
+  assert.ok(boundaryTenor.monthlyPayment > 0)
+
+  const extremeRate = calculateRepayment({ principal: 1_000_000, annualRate: 1.5, tenorYears: 30, monthlyIncome: 40_000 })
+  assert.equal(extremeRate.months, 0)
+  assert.equal(extremeRate.monthlyPayment, 0)
 })
 
 test('calculateRepayment follows amortisation relationships', () => {
@@ -38,6 +52,8 @@ test('calculateLtv and calculateHealthFactor reflect the 70% reference cap', () 
   assert.equal(calculateHealthFactor(700_000, 1_000_000, 70), 1)
   assert.equal(calculateHealthFactor(800_000, 1_000_000, 70), 0.875)
   assert.equal(calculateHealthFactor(0, 1_000_000, 70), 0)
+  assert.equal(calculateEffectiveLoan(1_000_000, 20), 800_000)
+  assert.ok(Math.abs(calculateLtv(calculateEffectiveLoan(1_000_000, 20), 1_000_000) - 80) < 1e-9)
 })
 
 test('amortizationSchedule reduces balance and respects its row limit', () => {

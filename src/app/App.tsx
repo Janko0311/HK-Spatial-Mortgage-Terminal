@@ -1,10 +1,14 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { useWeb3 } from '../context/Web3Context'
 import { ErrorBanner } from '../components/hud/ErrorBanner'
 import { LandingPage } from './pages/LandingPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { DeployPage } from './pages/DeployPage'
-import { SpatialPage } from './pages/SpatialPage'
+
+const SpatialPage = lazy(() =>
+  import('./pages/SpatialPage').then((module) => ({ default: module.SpatialPage })),
+)
 
 function AppRoutes() {
   return (
@@ -38,7 +42,15 @@ export default function App() {
           />
         )}
 
-        <AppRoutes />
+        <Suspense
+          fallback={
+            <div className="flex min-h-[60vh] items-center justify-center px-6 text-xs tracking-[0.25em] text-cyan-200/70">
+              LOADING SPATIAL VIEW…
+            </div>
+          }
+        >
+          <AppRoutes />
+        </Suspense>
       </main>
     </BrowserRouter>
   )

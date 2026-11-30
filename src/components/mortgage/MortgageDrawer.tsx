@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Contract, formatEther } from 'ethers'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -17,8 +17,9 @@ import {
   REGION_LABELS,
   REGION_TO_ENUM,
   SPATIAL_MORTGAGE_ABI,
+  validateDeployedContractAddress,
 } from '../../lib/contract'
-import { calculateLtv, calculateRepayment } from '../../lib/mortgage'
+import { calculateEffectiveLoan, calculateLtv, calculateRepayment } from '../../lib/mortgage'
 import { RiskAnalyticsPanel } from '../dashboard/RiskAnalyticsPanel'
 import { REGION_MARKET_DATA } from '../map/regionData'
 import type { RegionKey } from '../map/regionData'
@@ -47,14 +48,25 @@ const REGION_DEED_CODE: Record<RegionKey, string> = {
 }
 
 const LTV_CAP_PERCENT = 70
+const MAX_INPUT_VALUE = Number.MAX_SAFE_INTEGER
+const MAX_TENOR_YEARS = 100
 
 const sanitizeDigits = (value: string) => value.replace(/[^0-9]/g, '')
+
+const isWithinSafeInteger = (value: string) => {
+  const digits = sanitizeDigits(value)
+  if (!digits) return true
+  if (digits.length > 16) return false
+  return BigInt(digits) <= BigInt(Number.MAX_SAFE_INTEGER)
+}
 
 const toBigInt = (value: string) => BigInt(sanitizeDigits(value) || '0')
 
 const toNumber = (value: string) => {
-  const parsed = Number(sanitizeDigits(value))
-  return Number.isFinite(parsed) ? parsed : 0
+  const digits = sanitizeDigits(value)
+  if (!digits) return 0
+  const parsed = Number(digits)
+  return Number.isFinite(parsed) && parsed <= MAX_INPUT_VALUE ? parsed : Number.NaN
 }
 
 const formatHKD = (value: number) =>
@@ -97,7 +109,7 @@ function Field({
 }
 
 export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
-  const { isConnected, isConnecting, address, signer, connectWallet } = useWeb3()
+  const { isConnected, isConnecting, address, signer, provider, connectWallet } = useWeb3()
   const [region, setRegion] = useState<RegionKey>('hong-kong-island')
   const [loanInput, setLoanInput] = useState('100000')
   const [incomeInput, setIncomeInput] = useState('50000')
@@ -108,6 +120,9 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
   const [status, setStatus] = useState<'idle' | 'submitting' | 'done' | 'error'>('idle')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [receipt, setReceipt] = useState<SubmissionReceipt | null>(null)
+  const dialogRef = useRef<HTMLElement | null>(null)
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     if (selectedRegion) setRegion(selectedRegion)
@@ -117,24 +132,55 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
     if (open) setDeployedAddress(readStoredContractAddress())
   }, [open])
 
+  useEffect(() => {
+    if (!open) return
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const focusTimer = window.setTimeout(() => {
+      ;(closeButtonRef.current ?? dialogRef.current)?.focus()
+    }, 0)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.clearTimeout(focusTimer)
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+      previousFocusRef.current?.focus()
+    }
+  }, [open, onClose])
+
   const loan = toNumber(loanInput)
   const income = toNumber(incomeInput)
   const tenor = toNumber(tenorInput)
+  const downPaymentPercent = Math.min(100, Math.max(0, toNumber(downPaymentInput)))
 
   const pricePerSqFt = Number(REGION_MARKET_DATA[region].avgPrice.replace(/[^0-9]/g, ''))
   const annualRate = Number(REGION_MARKET_DATA[region].mortgageRate.replace(/[^0-9.]/g, '')) / 100
 
   const oracleValuationHKD = pricePerSqFt * saleableAreaSqFt
-  const ltvPercent = calculateLtv(loan, oracleValuationHKD)
+  const effectiveLoan = calculateEffectiveLoan(loan, downPaymentPercent)
+  const ltvPercent = calculateLtv(effectiveLoan, oracleValuationHKD)
   const highLtv = ltvPercent > LTV_CAP_PERCENT
 
   const figures = useMemo(
-    () => calculateRepayment({ principal: loan, annualRate, tenorYears: tenor, monthlyIncome: income }),
-    [annualRate, income, loan, tenor]
+    () =>
+      calculateRepayment({
+        principal: effectiveLoan,
+        annualRate,
+        tenorYears: tenor,
+        monthlyIncome: income,
+      }),
+    [annualRate, effectiveLoan, income, tenor]
   )
 
   const handleSubmit = async () => {
-    if (!signer || !deployedAddress || !isConnected) {
+    if (!signer || !provider || !deployedAddress || !isConnected) {
       setStatus('error')
       setErrorMessage(
         !isConnected
@@ -146,14 +192,41 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
       return
     }
 
+    if (
+      !Number.isFinite(loan) ||
+      !Number.isFinite(income) ||
+      !Number.isFinite(tenor) ||
+      !Number.isFinite(downPaymentPercent) ||
+      !isWithinSafeInteger(loanInput) ||
+      !isWithinSafeInteger(incomeInput) ||
+      !isWithinSafeInteger(tenorInput) ||
+      !isWithinSafeInteger(downPaymentInput)
+    ) {
+      setStatus('error')
+      setErrorMessage(`Inputs must be whole numbers within safe integer range (<= ${MAX_INPUT_VALUE}).`)
+      return
+    }
+
     if (loan <= 0 || income <= 0 || tenor <= 0) {
       setStatus('error')
       setErrorMessage('Loan amount, monthly income and tenor must all be greater than zero.')
       return
     }
-    if (toNumber(downPaymentInput) > 100) {
+    if (tenor > MAX_TENOR_YEARS) {
+      setStatus('error')
+      setErrorMessage(`Tenor cannot exceed ${MAX_TENOR_YEARS} years.`)
+      return
+    }
+    if (downPaymentPercent > 100) {
       setStatus('error')
       setErrorMessage('Down payment cannot exceed 100%.')
+      return
+    }
+
+    const validation = await validateDeployedContractAddress(provider, deployedAddress)
+    if (!validation.ok) {
+      setStatus('error')
+      setErrorMessage(validation.reason ?? 'Contract address validation failed.')
       return
     }
 
@@ -166,7 +239,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
       const tx = await contract.submitApplication(
         REGION_TO_ENUM[region],
         toBigInt(String(Math.round(oracleValuationHKD))),
-        toBigInt(downPaymentInput),
+        toBigInt(String(Math.round(downPaymentPercent))),
         toBigInt(incomeInput),
         toBigInt(tenorInput),
         toBigInt(loanInput)
@@ -225,11 +298,16 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
           />
 
           <motion.aside
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mortgage application drawer"
+            tabIndex={-1}
             initial={{ x: 480, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 480, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 280, damping: 30 }}
-            className="fixed right-4 top-4 z-[80] flex h-[calc(100vh-2rem)] w-[min(460px,95vw)] flex-col rounded-[30px] glass-card"
+            className="fixed right-4 top-4 z-[80] flex h-[calc(100vh-2rem)] w-[min(460px,95vw)] flex-col rounded-[30px] glass-card outline-none"
           >
             <div className="flex items-start justify-between border-b border-white/8 p-6">
               <div>
@@ -241,7 +319,9 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                 </h2>
               </div>
               <button
+                ref={closeButtonRef}
                 onClick={onClose}
+                aria-label="Close mortgage drawer"
                 className="rounded-full border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -403,7 +483,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                 </div>
                 <Field
                   label="Down payment %"
-                  hint="optional"
+                  hint="estimate only · V1 stores full loan"
                   value={downPaymentInput}
                   onChange={setDownPaymentInput}
                 />
@@ -429,13 +509,19 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-400">LTV Ratio</div>
+                    <div className="text-[11px] text-slate-400">LTV (after down payment)</div>
                     <div
                       className={`mono mt-1 text-xl ${
                         highLtv ? 'text-rose-300' : 'text-emerald-300'
                       }`}
                     >
                       {ltvPercent.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-400">Effective loan</div>
+                    <div className="mono mt-1 text-sm text-slate-200">
+                      HK${formatHKD(effectiveLoan)}
                     </div>
                   </div>
                   <div>
@@ -455,30 +541,29 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                   <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-[11px] leading-5 text-amber-200">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>
-                      High LTV Warning (&gt;70%): Exceeds standard HKMA collateral cap.
-                      In V2 production, additional collateral or higher down payment is
-                      required before Title NFT lock.
+                      High LTV Warning (&gt;70%): Above this demo's 70% reference
+                      threshold — not an HKMA rule. A production policy engine must set
+                      the applicable limit by property class and borrower profile.
                     </span>
                   </div>
                 ) : (
                   <div className="mt-4 flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/8 px-3 py-2 text-[11px] text-emerald-200">
                     <Check className="h-3.5 w-3.5 shrink-0" />
                     <span>
-                      Collateral Coverage: Healthy (≤70% LTV — Title Deed Escrow Eligible)
+                      Within 70% reference LTV · no escrow in V1
                     </span>
                   </div>
                 )}
                 <p className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
                   <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  Indicative amortization at {(annualRate * 100).toFixed(3)}% p.a. DSR is
-                  monthly repayment divided by monthly income. LTV uses the simulated
-                  appraisal that is recorded on chain; the loan figure itself is not
-                  constrained by that appraisal in V1.
+                  Indicative amortization at {(annualRate * 100).toFixed(3)}% p.a. DSR and
+                  LTV shown here reflect the down-payment estimate; V1 records the full
+                  requested loan on chain and does not enforce down payment or LTV.
                 </p>
               </div>
 
               <RiskAnalyticsPanel
-                loanHKD={loan}
+                loanHKD={effectiveLoan}
                 valuationHKD={oracleValuationHKD}
                 valuationKnown={oracleValuationHKD > 0}
                 annualRate={annualRate}
@@ -511,8 +596,9 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                 )}
               </button>
               <p className="text-center text-[11px] leading-5 text-slate-500">
-                Sepolia demo only — the contract stores the loan as-is. V2 would enforce
-                the 70% LTV cap before locking the Title Deed NFT.
+                Sepolia demo only — the contract stores the loan as-is and enforces no
+                LTV or collateral lock. A production policy engine must set the applicable
+                limit before any escrow exists.
               </p>
 
               {errorMessage && (

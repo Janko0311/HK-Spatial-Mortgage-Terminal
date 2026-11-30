@@ -26,14 +26,24 @@
 ## Phase 3: Spatial View & Blender MCP Asset Upgrade (IN PROGRESS)
 
 - [x] **3.0 Spatial route (`/spatial`)** — dedicated holographic-map page with synced region search and selection
-- [ ] **3.1 Terrain & Landmark Modeling** — Blender MCP assets not imported yet
-- [ ] **3.2 Export & Replace** — replace procedural landmass/towers with exported models
+- [x] **3.1 Terrain & Landmark Modeling** — Blender-exported `public/models/hk_hologram_map.glb` is present and loaded on `/spatial` via `HologramMap.tsx` (`useGLTF`, named region roots)
+- [x] **3.2 Export & Replace** — `/spatial` uses the GLB instead of the procedural landmass/towers; `/dashboard` deliberately keeps the lightweight procedural map
+- [ ] **3.3 Optional asset polish** — further Blender refinement of terrain/landmarks is not required for the demo
+- [x] **3.4 Binding drift guard** — `npm run verify:contract` recompiles V1 with solc 0.8.26 `--optimize` and fails on ABI/bytecode mismatch; wired into CI (`scripts/verify-contract.mjs`)
 
 ---
 
-## Phase 4: A-Grade Compliance, Testing & V2 Reference Model (COMPLETE)
+## Phase 4: A-Grade Compliance, Testing & Documentation (COMPLETE)
 
-- [x] **4.1 Regulatory analysis** — `docs/REGULATORY.md` maps HKMA, Cap. 163, AMLO/SFC, PDPO and consumer duties
-- [x] **4.2 Node test suite + CI** — `npm test` and `.github/workflows/ci.yml`
-- [x] **4.3 V2 collateralised contract reference** — `contracts/SpatialMortgageV2.sol` (source only; V1 ABI frozen)
-- [x] **4.4 Documentation refresh** — README, PLAN and CONTRACT_NOTES match the shipped code
+- [x] **4.1 Regulatory analysis** — `docs/REGULATORY.md` maps HKMA, Cap. 163, AMLO/SFC VASP/VATP, PDPO, consumer duties, enforcement, and an owned compliance register
+- [x] **4.2 Node test suite + CI** — `npm test` (10 tests: 7 in `tests/mortgage.test.mjs`, 3 in `tests/contract.test.mjs`) plus `npm run verify:contract` in `.github/workflows/ci.yml`
+- [x] **4.3 V2 concepts documented as roadmap, not implemented** — there is **no** `contracts/SpatialMortgageV2.sol`; oracle, title-NFT escrow, foreclosure and production controls are labelled proposals in `docs/CONTRACT_NOTES.md`
+- [x] **4.4 Documentation refresh (this change)** — README, PLAN, AGENTS, DESIGN, CONTRACT_NOTES, WEB3, UI_STATES, REGION_DATA and REGULATORY match the shipped code
+- [x] **4.5 Post-audit hardening** — error boundary, lazy `/spatial`, GLB preload removal, Web3 session lifecycle, input/address guards, deterministic region mesh, and no false HKMA/escrow claims
+
+### Explicitly not in scope / future work
+
+- Collateralised V2 contract, real oracle, title-NFT escrow, foreclosure (roadmap proposals only)
+- Solidity unit tests and a deployed-contract integration test (today: pure-math tests plus offline ABI/bytecode structural checks)
+- Production KYC/AML, sanctions screening, PDPO controls and licensing (see the compliance register in `docs/REGULATORY.md`)
+- Machine-learning risk scoring (current score is deterministic rule-based; see `DESIGN.md` section 8)

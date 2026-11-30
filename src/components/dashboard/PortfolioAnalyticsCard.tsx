@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, RefreshCw } from 'lucide-react'
 import { Contract } from 'ethers'
 import { useWeb3 } from '../../context/Web3Context'
-import { readStoredContractAddress, SPATIAL_MORTGAGE_ABI } from '../../lib/contract'
+import {
+  readStoredContractAddress,
+  SPATIAL_MORTGAGE_ABI,
+  validateDeployedContractAddress,
+} from '../../lib/contract'
 import { summarizeApplications, type ApplicationRecord, type PortfolioMetrics } from '../../lib/mortgage'
 
 const CURRENCY = new Intl.NumberFormat('en-HK', { maximumFractionDigits: 0 })
@@ -13,12 +17,17 @@ export function PortfolioAnalyticsCard() {
   const [metrics, setMetrics] = useState<PortfolioMetrics | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const activeLoadRef = useRef(0)
 
   const load = useCallback(async () => {
+    const loadId = ++activeLoadRef.current
     const contractAddress = readStoredContractAddress()
     if (!provider || !contractAddress) {
-      setMetrics(null)
-      setError(null)
+      if (loadId === activeLoadRef.current) {
+        setMetrics(null)
+        setError(null)
+        setLoading(false)
+      }
       return
     }
 
@@ -26,13 +35,24 @@ export function PortfolioAnalyticsCard() {
     setError(null)
 
     try {
+      const validation = await validateDeployedContractAddress(provider, contractAddress)
+      if (!validation.ok) {
+        if (loadId === activeLoadRef.current) {
+          setError(validation.reason ?? 'Contract address validation failed.')
+          setMetrics(null)
+        }
+        return
+      }
+
       const contract = new Contract(contractAddress, SPATIAL_MORTGAGE_ABI, provider)
       const nextId = (await contract.nextApplicationId()) as bigint
+      if (loadId !== activeLoadRef.current) return
       const lastId = nextId < MAX_ROWS + 1n ? nextId : MAX_ROWS + 1n
       const records: ApplicationRecord[] = []
 
       for (let id = 1n; id < lastId; id += 1n) {
         const app = await contract.applications(id)
+        if (loadId !== activeLoadRef.current) return
         const propertyValue = Number(app.propertyValueHKD)
         const requested = Number(app.requestedLoanHKD)
         const approved = Number(app.approvedLoanHKD)
@@ -46,17 +66,22 @@ export function PortfolioAnalyticsCard() {
         })
       }
 
+      if (loadId !== activeLoadRef.current) return
       setMetrics(summarizeApplications(records))
     } catch {
+      if (loadId !== activeLoadRef.current) return
       setError('Unable to read application data from the configured contract.')
       setMetrics(null)
     } finally {
-      setLoading(false)
+      if (loadId === activeLoadRef.current) setLoading(false)
     }
   }, [provider])
 
   useEffect(() => {
     void load()
+    return () => {
+      activeLoadRef.current += 1
+    }
   }, [load, isConnected])
 
   return (

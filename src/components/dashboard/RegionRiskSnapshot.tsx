@@ -25,7 +25,6 @@ export function RegionRiskSnapshot({ selectedRegion }: Props) {
   const valuation = pricePerSqFt * 500
   const loan = valuation * (MAX_LTV_PERCENT / 100)
   const annualRate = Number(data.mortgageRate.replace(/[^0-9.]/g, '')) / 100
-  const income = Number(data.monthlyPayment.replace(/[^0-9]/g, ''))
 
   return (
     <div className="glass-card rounded-[32px] p-5">
@@ -36,11 +35,15 @@ export function RegionRiskSnapshot({ selectedRegion }: Props) {
           valuationHKD={valuation}
           valuationKnown
           annualRate={annualRate}
-          monthlyIncome={income}
+          monthlyIncome={0}
           tenorYears={30}
           maxLtvPercent={MAX_LTV_PERCENT}
+          showDsr={false}
         />
       </div>
+      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+        DSR is not shown here: no verified borrower income is available for this regional preview.
+      </p>
     </div>
   )
 }

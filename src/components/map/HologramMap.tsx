@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, useGLTF } from '@react-three/drei'
+import { OrbitControls, useGLTF, useProgress } from '@react-three/drei'
 import * as THREE from 'three'
 import type { RegionKey } from './regionData'
 
@@ -211,6 +211,7 @@ function HologramModel({ selectedRegion, onSelectRegion }: Props) {
 
 export function HologramMap({ selectedRegion, onSelectRegion }: Props) {
   const activeLabel = REGION_DEFS.find((r) => r.key === selectedRegion)?.label
+  const { active, progress } = useProgress()
 
   return (
     <div className="canvas-frame relative h-full min-h-[560px] w-full flex-1">
@@ -232,11 +233,18 @@ export function HologramMap({ selectedRegion, onSelectRegion }: Props) {
         </Suspense>
       </Canvas>
 
+      {active && (
+        <div
+          className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full border border-cyan-400/25 bg-[#0B1224]/90 px-5 py-2 text-xs tracking-[0.15em] text-cyan-100 backdrop-blur"
+          role="status"
+        >
+          LOADING HOLOGRAM · {Math.round(progress)}%
+        </div>
+      )}
+
       <div className="pointer-events-none absolute left-5 top-5 rounded-full border border-cyan-400/20 bg-[#0B1224]/80 px-4 py-2 text-xs tracking-[0.2em] text-cyan-200/90 backdrop-blur">
         {activeLabel ? `ACTIVE: ${activeLabel.toUpperCase()}` : 'CLICK A REGION'}
       </div>
     </div>
   )
 }
-
-useGLTF.preload(MODEL_PATH)

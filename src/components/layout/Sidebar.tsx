@@ -1,4 +1,5 @@
 import { BarChart3, Building2, Home, Map, Rocket, Wallet } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
 const items = [
@@ -8,8 +9,41 @@ const items = [
   { label: 'Mortgage', icon: Building2, href: '/dashboard?tab=mortgage' },
 ]
 
+const MORTGAGE_INTENT_KEY = 'aura.mortgageIntent'
+
+const readMortgageIntent = () => {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.sessionStorage.getItem(MORTGAGE_INTENT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+const writeMortgageIntent = (active: boolean) => {
+  try {
+    if (active) window.sessionStorage.setItem(MORTGAGE_INTENT_KEY, '1')
+    else window.sessionStorage.removeItem(MORTGAGE_INTENT_KEY)
+  } catch {
+    return
+  }
+}
+
 export function Sidebar() {
   const location = useLocation()
+  const [mortgageIntent, setMortgageIntent] = useState(readMortgageIntent)
+
+  useEffect(() => {
+    if (location.pathname === '/dashboard' && new URLSearchParams(location.search).get('tab') === 'mortgage') {
+      setMortgageIntent(true)
+      writeMortgageIntent(true)
+    } else if (location.pathname !== '/dashboard') {
+      setMortgageIntent(false)
+      writeMortgageIntent(false)
+    }
+  }, [location.pathname, location.search])
+
+  const mortgageActive = location.pathname === '/dashboard' && mortgageIntent
 
   return (
     <aside className="glass-card rounded-[32px] p-5">
@@ -30,14 +64,13 @@ export function Sidebar() {
       <div className="mt-8 space-y-2">
         {items.map((item) => {
           const Icon = item.icon
-          const [path, query = ''] = item.href.split('?')
-          const params = new URLSearchParams(query)
+          const [path] = item.href.split('?')
           const active =
             item.label === 'Mortgage'
-              ? location.pathname === path && location.search === `?${query}`
+              ? mortgageActive
               : item.label === 'Dashboard'
-                ? location.pathname === path && location.search !== '?tab=mortgage'
-                : location.pathname === path && params.size === 0
+                ? location.pathname === path && !mortgageActive
+                : location.pathname === path
 
           return (
             <Link

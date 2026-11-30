@@ -1,8 +1,12 @@
+import { useNavigate } from 'react-router-dom'
+
 type Props = {
   onOpen: () => void
 }
 
 export function MortgageActionCard({ onOpen }: Props) {
+  const navigate = useNavigate()
+
   return (
     <div className="glass-card rounded-[32px] p-6">
       <div className="section-eyebrow">Mortgage Action</div>
@@ -23,7 +27,10 @@ export function MortgageActionCard({ onOpen }: Props) {
           Open Mortgage Terminal
         </button>
 
-        <button className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-white transition hover:bg-white/10">
+        <button
+          onClick={() => navigate('/dashboard?tab=mortgage')}
+          className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-white transition hover:bg-white/10"
+        >
           View Demo Flow
         </button>
       </div>

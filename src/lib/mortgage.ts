@@ -68,13 +68,18 @@ const positive = (value: number): boolean => finite(value) && value > 0
 
 const safe = (value: number): number => (finite(value) ? value : 0)
 
+const MAX_TENOR_YEARS = 100
+const MAX_ANNUAL_RATE = 1
+
 export function calculateRepayment(input: RepaymentInput): RepaymentFigures {
   const principal = safe(input.principal)
   const annualRate = safe(input.annualRate)
   const income = safe(input.monthlyIncome)
-  const months = positive(input.tenorYears) ? Math.max(1, Math.floor(input.tenorYears) * 12) : 0
+  const tenorYears = safe(input.tenorYears)
+  const months =
+    positive(tenorYears) && tenorYears <= MAX_TENOR_YEARS ? Math.max(1, Math.floor(tenorYears) * 12) : 0
 
-  if (months === 0 || principal <= 0) {
+  if (months === 0 || principal <= 0 || annualRate < 0 || annualRate > MAX_ANNUAL_RATE) {
     return {
       months: 0,
       monthlyRate: 0,
@@ -85,11 +90,22 @@ export function calculateRepayment(input: RepaymentInput): RepaymentFigures {
     }
   }
 
-  const monthlyRate = Math.max(0, annualRate) / 12
+  const monthlyRate = annualRate / 12
   const growth = Math.pow(1 + monthlyRate, months)
   const monthlyPayment =
     monthlyRate === 0 ? principal / months : (principal * monthlyRate * growth) / (growth - 1)
   const totalRepayment = monthlyPayment * months
+
+  if (!Number.isFinite(monthlyPayment) || !Number.isFinite(totalRepayment)) {
+    return {
+      months: 0,
+      monthlyRate: 0,
+      monthlyPayment: 0,
+      totalRepayment: 0,
+      totalInterest: 0,
+      dsrPercent: 0,
+    }
+  }
 
   return {
     months,
@@ -99,6 +115,13 @@ export function calculateRepayment(input: RepaymentInput): RepaymentFigures {
     totalInterest: safe(totalRepayment - principal),
     dsrPercent: positive(income) ? safe((monthlyPayment / income) * 100) : 0,
   }
+}
+
+export function calculateEffectiveLoan(loanHKD: number, downPaymentPercent: number): number {
+  const loan = safe(loanHKD)
+  const downPayment = Math.min(100, Math.max(0, safe(downPaymentPercent)))
+  if (loan <= 0) return 0
+  return safe(loan * (1 - downPayment / 100))
 }
 
 export function calculateLtv(loanHKD: number, valuationHKD: number): number {

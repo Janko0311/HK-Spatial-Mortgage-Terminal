@@ -18,6 +18,7 @@ type Props = {
   tenorYears: number
   maxLtvPercent: number
   compact?: boolean
+  showDsr?: boolean
 }
 
 const BAND_STYLE: Record<RiskBand, string> = {
@@ -38,6 +39,7 @@ export function RiskAnalyticsPanel({
   tenorYears,
   maxLtvPercent,
   compact = false,
+  showDsr = true,
 }: Props) {
   const analysis = useMemo(() => {
     const ltvPercent = calculateLtv(loanHKD, valuationHKD)
@@ -143,7 +145,7 @@ export function RiskAnalyticsPanel({
                 <th className="px-3 py-2 font-normal">Scenario</th>
                 <th className="px-3 py-2 text-right font-normal">Rate</th>
                 <th className="px-3 py-2 text-right font-normal">Monthly</th>
-                <th className="px-3 py-2 text-right font-normal">DSR</th>
+                {showDsr && <th className="px-3 py-2 text-right font-normal">DSR</th>}
               </tr>
             </thead>
             <tbody>
@@ -156,11 +158,13 @@ export function RiskAnalyticsPanel({
                   <td className="mono px-3 py-2 text-right text-white">
                     HK${CURRENCY.format(scenario.monthlyPayment)}
                   </td>
-                  <td
-                    className={`mono px-3 py-2 text-right ${scenario.dsrPercent > 50 ? 'text-rose-300' : 'text-emerald-300'}`}
-                  >
-                    {scenario.dsrPercent.toFixed(1)}%
-                  </td>
+                  {showDsr && (
+                    <td
+                      className={`mono px-3 py-2 text-right ${scenario.dsrPercent > 50 ? 'text-rose-300' : 'text-emerald-300'}`}
+                    >
+                      {scenario.dsrPercent.toFixed(1)}%
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
