@@ -6,7 +6,7 @@ export const SEPOLIA_NETWORK_PARAMS = {
   chainName: 'Sepolia Test Network',
   nativeCurrency: {
     name: 'Sepolia Ether',
-    symbol: 'SEP',
+    symbol: 'ETH',
     decimals: 18,
   },
   rpcUrls: ['https://rpc.sepolia.org'],

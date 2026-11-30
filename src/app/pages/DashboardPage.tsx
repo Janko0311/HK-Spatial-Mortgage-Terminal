@@ -8,6 +8,8 @@ import { RegionControlCard } from '../../components/dashboard/RegionControlCard'
 import { MarketIntelligenceCard } from '../../components/dashboard/MarketIntelligenceCard'
 import { MortgageActionCard } from '../../components/dashboard/MortgageActionCard'
 import { PropertyTrendChart } from '../../components/dashboard/PropertyTrendChart'
+import { PortfolioAnalyticsCard } from '../../components/dashboard/PortfolioAnalyticsCard'
+import { RegionRiskSnapshot } from '../../components/dashboard/RegionRiskSnapshot'
 import { SpatialCanvas } from '../../components/map/SpatialCanvas'
 import { MortgageDrawer } from '../../components/mortgage/MortgageDrawer'
 
@@ -63,6 +65,11 @@ export function DashboardPage() {
           <section className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr]">
             <PropertyTrendChart selectedRegion={selectedRegion} />
             <MortgageActionCard onOpen={() => setDrawerOpen(true)} />
+          </section>
+
+          <section className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
+            <PortfolioAnalyticsCard />
+            <RegionRiskSnapshot selectedRegion={selectedRegion} />
           </section>
         </div>
       </div>

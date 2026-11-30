@@ -16,7 +16,10 @@ export function SpatialPage() {
         <Sidebar />
 
         <div className="space-y-5">
-          <DashboardTopBar onBorrowClick={() => setDrawerOpen(true)} />
+          <DashboardTopBar
+            onBorrowClick={() => setDrawerOpen(true)}
+            onSelectRegion={setSelectedRegion}
+          />
 
           <section className="glass-card flex h-[calc(100vh-220px)] min-h-[560px] flex-col rounded-[32px] p-4">
             <div className="mb-4 flex items-center justify-between px-2">

@@ -9,6 +9,14 @@ declare global {
   interface Window {
     ethereum?: EthereumProvider
   }
+
+  interface ImportMetaEnv {
+    readonly VITE_SPATIAL_MORTGAGE_ADDRESS?: string
+  }
+
+  interface ImportMeta {
+    readonly env: ImportMetaEnv
+  }
 }
 
 export {}

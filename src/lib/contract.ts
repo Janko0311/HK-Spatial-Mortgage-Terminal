@@ -317,10 +317,17 @@ export const SPATIAL_MORTGAGE_BYTECODE = '0x6080604052348015600e575f80fd5b505f80
 
 export const CONTRACT_ADDRESS_STORAGE_KEY = 'aura.spatialMortgage.address'
 
+const ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/
+
+function configuredAddress(): string | null {
+  const value = import.meta.env.VITE_SPATIAL_MORTGAGE_ADDRESS
+  return typeof value === 'string' && ADDRESS_PATTERN.test(value) ? value : null
+}
+
 export function readStoredContractAddress(): string | null {
-  if (typeof window === 'undefined') return null
+  if (typeof window === 'undefined') return configuredAddress()
   const value = window.localStorage.getItem(CONTRACT_ADDRESS_STORAGE_KEY)
-  return value && /^0x[a-fA-F0-9]{40}$/.test(value) ? value : null
+  return value && ADDRESS_PATTERN.test(value) ? value : configuredAddress()
 }
 
 export function writeStoredContractAddress(address: string): void {

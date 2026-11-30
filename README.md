@@ -10,7 +10,8 @@ This is a **frontend-first UI prototype and testnet simulation**. It is not a pr
 - **Dashboard (`/dashboard`)** — sidebar navigation, KPI cards, region selector, interactive 3D Hong Kong view, market intelligence card, and mortgage action card.
 - **Wallet onboarding** — Connect Wallet via MetaMask; validates and switches to Sepolia automatically, with user-facing errors for missing wallet, rejected requests, and network problems.
 - **Region intelligence** — select Hong Kong Island, Kowloon, or New Territories from the region card or directly in the 3D scene; the market card updates with demo average price, indicative LTV, and demand signal.
-- **Mortgage entry point** — the "Apply Mortgage (借錢)" button and mortgage drawer are currently UI shell only; form fields, repayment calculator, and contract submission are planned (see Roadmap).
+- **Spatial page (`/spatial`)** — dedicated holographic-map view reachable from the sidebar; region selection from the search bar or the map stays in sync.
+- **Mortgage drawer** — free-input loan amount, optional down payment, tenor and income inputs, live repayment/DSR/LTV, rule-based risk analytics, rate-shock scenarios, and a signed Sepolia submission receipt when a contract is configured.
 
 Unknown routes redirect to `/`.
 
@@ -24,10 +25,12 @@ Requirements:
 ```bash
 npm install
 npm run dev      # start the Vite dev server
-npm run build    # type-check and produce dist/
+npm test         # run the mortgage-math unit tests (Node built-in test runner)
+npx tsc -b      # strict type-check (build does not type-check)
+npm run build    # produce dist/
 ```
 
-Open the URL printed by Vite (usually `http://localhost:5173`). The 3D dashboard and wallet features do not need a backend or API keys; the Solidity contract is not deployed or wired into the UI yet.
+Open the URL printed by Vite (usually `http://localhost:5173`). The 3D dashboard and wallet features do not need a backend or API keys. To exercise on-chain submission, deploy the V1 contract from `/deploy` on Sepolia or set `VITE_SPATIAL_MORTGAGE_ADDRESS` in a local `.env` file; otherwise the app runs in simulation-only mode.
 
 ## Tech stack
 
@@ -40,7 +43,7 @@ Open the URL printed by Vite (usually `http://localhost:5173`). The 3D dashboard
 | 3D | React Three Fiber 9, `@react-three/drei`, `three` |
 | Animation / icons | Framer Motion, Lucide React |
 | Web3 | `ethers` v6 `BrowserProvider`, MetaMask `window.ethereum` |
-| Contract source | Solidity `^0.8.24` (`contracts/SpatialMortgage.sol`) |
+| Contract source | Solidity `^0.8.24` (`contracts/SpatialMortgage.sol` V1 registry; `contracts/SpatialMortgageV2.sol` collateralised model) |
 
 ## Project layout
 
@@ -82,24 +85,28 @@ See `docs/WEB3.md` for the full flow and `docs/UI_STATES.md` for the expected UI
 
 ## Smart contract
 
-`contracts/SpatialMortgage.sol` is a **testnet-only simulation** of a mortgage application registry. It stores applications (region, property value, down payment, income, tenor, requested/approved loan), tracks `Pending / Approved / Rejected / Cancelled` status, emits events, and exposes owner-only approve/reject plus applicant cancel. It performs no real lending logic and is not currently called from the frontend.
+`contracts/SpatialMortgage.sol` is a **testnet-only simulation** of a mortgage application registry. It stores applications (region, property value, down payment, income, tenor, requested/approved loan), tracks `Pending / Approved / Rejected / Cancelled` status, emits events, and exposes owner-only approve/reject plus applicant cancel. It performs no real lending logic. The drawer calls it when a deployed address is available; otherwise the same calculations run in simulation-only mode.
 
-See `docs/CONTRACT_NOTES.md` before integrating it.
+`contracts/SpatialMortgageV2.sol` is a separate source-only reference model with oracle valuations, ERC-721 collateral escrow, interest accrual, repayment and auction liquidation. It compiles with solc 0.8.26 but is not deployed by the UI.
+
+See `docs/CONTRACT_NOTES.md` before integrating either contract.
 
 ## Roadmap
 
 From `PLAN.md`:
 
-1. **Phase 1 (active)** — commercial HUD shell, landing/dashboard split, wallet onboarding, KPI/3D/market/mortgage sections, procedural Hong Kong model, Sepolia validation.
-2. **Phase 2** — region intelligence card and bank-style mortgage application drawer.
-3. **Phase 3 (locked)** — Blender MCP terrain and landmark upgrade to replace the procedural model.
+1. **Phase 1 (complete)** — commercial HUD shell, landing/dashboard split, wallet onboarding, KPI/3D/market/mortgage sections, procedural Hong Kong model, Sepolia validation.
+2. **Phase 2 (complete)** — region intelligence card, bank-style mortgage drawer, browser deployment, and rule-based risk analytics.
+3. **Phase 3 (in progress)** — `/spatial` holographic-map route is live; Blender MCP terrain and landmark assets are not imported yet.
+4. **Phase 4 (complete)** — regulatory analysis, Node test suite + CI, and a V2 collateralised contract reference.
 
 ## Current limitations
 
-- The mortgage drawer is a UI shell; no form, repayment calculator, or contract submission yet.
-- Market figures are static demo data in `MarketIntelligenceCard.tsx` and KPI cards; there is no live data source.
+- V1 is an uncollateralised application registry; no funds are lent, escrowed or recovered (`docs/CONTRACT_NOTES.md`).
+- The V2 contract is source-only and not wired into the UI; V1 ABI and bytecode remain frozen.
+- Market figures are seeded demo data in `regionData.ts`; portfolio metrics are read live from the deployed V1 registry when configured, but there is no external price feed.
 - The 3D map uses procedural polygons/towers, not GIS-accurate boundaries (see `docs/REGION_DATA.md`).
-- Some placeholder files under `src/` are empty and unused.
+- Some placeholder files under `src/` are intentionally empty and unused.
 - A Vite chunk-size warning from Three.js is expected during build and does not block rendering.
 
 ## Documentation
@@ -108,5 +115,6 @@ From `PLAN.md`:
 - `docs/WEB3.md` — wallet/network contract
 - `docs/REGION_DATA.md` — spatial model strategy and region layout
 - `docs/UI_STATES.md` — expected UI states for wallet and region interactions
-- `docs/CONTRACT_NOTES.md` — smart-contract scope and integration checklist
+- `docs/CONTRACT_NOTES.md` — V1 scope, V2 reference model and integration checklist
+- `docs/REGULATORY.md` — Hong Kong regulatory mapping and compliance boundary
 - `docs/WHITE_SCREEN_FIX_HANDOFF.md` — notes from a prior white-screen investigation

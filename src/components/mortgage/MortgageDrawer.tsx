@@ -18,6 +18,8 @@ import {
   REGION_TO_ENUM,
   SPATIAL_MORTGAGE_ABI,
 } from '../../lib/contract'
+import { calculateLtv, calculateRepayment } from '../../lib/mortgage'
+import { RiskAnalyticsPanel } from '../dashboard/RiskAnalyticsPanel'
 import { REGION_MARKET_DATA } from '../map/regionData'
 import type { RegionKey } from '../map/regionData'
 
@@ -101,7 +103,6 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
   const [incomeInput, setIncomeInput] = useState('50000')
   const [tenorInput, setTenorInput] = useState('30')
   const [saleableAreaSqFt, setSaleableAreaSqFt] = useState(500)
-  const [propertyInput, setPropertyInput] = useState('0')
   const [downPaymentInput, setDownPaymentInput] = useState('0')
   const [deployedAddress, setDeployedAddress] = useState<string | null>(null)
   const [status, setStatus] = useState<'idle' | 'submitting' | 'done' | 'error'>('idle')
@@ -120,34 +121,30 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
   const income = toNumber(incomeInput)
   const tenor = toNumber(tenorInput)
 
-  const pricePerSqFt = Number(
-    REGION_MARKET_DATA[region].avgPrice.replace(/[^0-9]/g, '')
-  )
+  const pricePerSqFt = Number(REGION_MARKET_DATA[region].avgPrice.replace(/[^0-9]/g, ''))
+  const annualRate = Number(REGION_MARKET_DATA[region].mortgageRate.replace(/[^0-9.]/g, '')) / 100
+
   const oracleValuationHKD = pricePerSqFt * saleableAreaSqFt
-  const ltvPercent = oracleValuationHKD > 0 ? (loan / oracleValuationHKD) * 100 : 0
+  const ltvPercent = calculateLtv(loan, oracleValuationHKD)
   const highLtv = ltvPercent > LTV_CAP_PERCENT
 
-  const figures = useMemo(() => {
-    const principal = loan
-    const months = Math.max(1, Math.floor(tenor) * 12)
-    const monthlyRate = 0.035 / 12
-    const monthlyPayment =
-      monthlyRate === 0
-        ? principal / months
-        : (principal * monthlyRate * Math.pow(1 + monthlyRate, months)) /
-          (Math.pow(1 + monthlyRate, months) - 1)
-    const totalRepayment = monthlyPayment * months
-
-    return {
-      monthlyPayment: Number.isFinite(monthlyPayment) ? monthlyPayment : 0,
-      totalRepayment: Number.isFinite(totalRepayment) ? totalRepayment : 0,
-      totalInterest: Number.isFinite(totalRepayment - principal) ? totalRepayment - principal : 0,
-      dsr: income > 0 && Number.isFinite(monthlyPayment) ? (monthlyPayment / income) * 100 : 0,
-    }
-  }, [loan, income, tenor])
+  const figures = useMemo(
+    () => calculateRepayment({ principal: loan, annualRate, tenorYears: tenor, monthlyIncome: income }),
+    [annualRate, income, loan, tenor]
+  )
 
   const handleSubmit = async () => {
-    if (!signer || !deployedAddress || !isConnected) return
+    if (!signer || !deployedAddress || !isConnected) {
+      setStatus('error')
+      setErrorMessage(
+        !isConnected
+          ? 'Connect your wallet to Sepolia before submitting.'
+          : !deployedAddress
+            ? 'No contract is configured. Deploy one at /deploy or set VITE_SPATIAL_MORTGAGE_ADDRESS.'
+            : 'Wallet signer unavailable. Reconnect MetaMask and try again.'
+      )
+      return
+    }
 
     if (loan <= 0 || income <= 0 || tenor <= 0) {
       setStatus('error')
@@ -168,7 +165,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
       const contract = new Contract(deployedAddress, SPATIAL_MORTGAGE_ABI, signer)
       const tx = await contract.submitApplication(
         REGION_TO_ENUM[region],
-        toBigInt(propertyInput),
+        toBigInt(String(Math.round(oracleValuationHKD))),
         toBigInt(downPaymentInput),
         toBigInt(incomeInput),
         toBigInt(tenorInput),
@@ -200,7 +197,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
         explorerUrl: `https://sepolia.etherscan.io/tx/${tx.hash}`,
         rwaStatus: highLtv
           ? 'Flagged for Manual Underwriting'
-          : 'Pending Title Deed NFT Escrow',
+          : 'Within 70% reference LTV · no NFT escrow',
       })
       setStatus('done')
     } catch (err: any) {
@@ -356,8 +353,8 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                 <p className="mt-3 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
                   <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   Deterministic estimate from {REGION_LABELS[region]} at HK$
-                  {formatHKD(pricePerSqFt)}/sq.ft. — simulated off-chain, not sent to the
-                  contract.
+                  {formatHKD(pricePerSqFt)}/sq.ft. This simulated appraisal is recorded on
+                  chain as `propertyValueHKD` so the LTV you see matches the application.
                 </p>
               </div>
 
@@ -393,13 +390,17 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <Field
-                  label="Property value"
-                  hint="optional"
-                  value={propertyInput}
-                  onChange={setPropertyInput}
-                  prefix="HK$"
-                />
+                <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
+                  <div className="text-xs uppercase tracking-[0.18em] text-slate-400">
+                    Property value
+                  </div>
+                  <div className="mono mt-1 text-lg text-white">
+                    HK${formatHKD(oracleValuationHKD)}
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-500">
+                    Simulated appraisal · sent on chain
+                  </div>
+                </div>
                 <Field
                   label="Down payment %"
                   hint="optional"
@@ -421,10 +422,10 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     <div className="text-[11px] text-slate-400">DSR</div>
                     <div
                       className={`mono mt-1 text-xl ${
-                        figures.dsr > 50 ? 'text-rose-300' : 'text-emerald-300'
+                        figures.dsrPercent > 50 ? 'text-rose-300' : 'text-emerald-300'
                       }`}
                     >
-                      {figures.dsr.toFixed(1)}%
+                      {figures.dsrPercent.toFixed(1)}%
                     </div>
                   </div>
                   <div>
@@ -469,11 +470,23 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                 )}
                 <p className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
                   <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  Indicative amortization at 3.5% p.a. DSR is monthly repayment divided
-                  by monthly income. LTV uses the simulated oracle valuation. The
-                  contract stores your loan figure as-is.
+                  Indicative amortization at {(annualRate * 100).toFixed(3)}% p.a. DSR is
+                  monthly repayment divided by monthly income. LTV uses the simulated
+                  appraisal that is recorded on chain; the loan figure itself is not
+                  constrained by that appraisal in V1.
                 </p>
               </div>
+
+              <RiskAnalyticsPanel
+                loanHKD={loan}
+                valuationHKD={oracleValuationHKD}
+                valuationKnown={oracleValuationHKD > 0}
+                annualRate={annualRate}
+                monthlyIncome={income}
+                tenorYears={tenor}
+                maxLtvPercent={LTV_CAP_PERCENT}
+                compact
+              />
 
               <button
                 onClick={handleSubmit}
@@ -526,7 +539,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     </div>
                     <div className="flex justify-between gap-3">
                       <span className="text-slate-400">Gas spent</span>
-                      <span className="mono text-white">{receipt.gasEth} SEP</span>
+                      <span className="mono text-white">{receipt.gasEth} ETH</span>
                     </div>
                     <div className="flex items-start justify-between gap-3">
                       <span className="text-slate-400">Collateral Lock (V2 Preview):</span>
@@ -542,7 +555,8 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     {receipt.txHash} <ExternalLink className="ml-1 h-3 w-3 shrink-0" />
                   </a>
                   <p className="mt-3 text-[11px] leading-5 text-emerald-200/70">
-                    Tiny Sepolia gas, arbitrary recorded loan — exactly the demo behaviour.
+                    Tiny Sepolia gas, arbitrary recorded loan — the V1 registry stores
+                    figures verbatim and performs no underwriting.
                   </p>
                 </div>
               )}

@@ -20,7 +20,7 @@ export function ConnectWalletButton() {
           <div className="leading-tight">
             <div className="mono text-sm text-white">{truncateAddress(address)}</div>
             <div className="mono text-[11px] text-slate-300">
-              {formatBalance(balance ?? '0')} SEP
+              {formatBalance(balance ?? '0')} ETH
             </div>
           </div>
         </div>
