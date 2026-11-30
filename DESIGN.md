@@ -38,7 +38,7 @@ Browser
 - **Underwriting is on chain.** V2 derives valuation from region price × saleable area, caps effective LTV at 70% and approximate DSR at 50%, caps tenor at 30 years, and stores `ltvBps`, `dsrBps` and `riskScore` on the application.
 - **Loan is an internal HKD accounting balance.** No fiat/stablecoin/token is sent at draw. The borrower locks Sepolia ETH worth at least `collateralRatioBps` (default 20%) of the approved principal.
 - **Repayment is ETH.** `repayETH` converts ETH to HKD using the demo `hkdPerEthWad`; full repayment unlocks collateral. Interest is simple accrual at a bounded owner-set rate.
-- **Liquidation is a testnet collateral mechanism.** At collateral value < 120% of debt, any wallet can repay the debt in ETH and receive the locked collateral. This is not legal foreclosure on a Hong Kong property.
+- **Liquidation is a testnet collateral mechanism.** At collateral value < `liquidationThresholdBps` of debt (default 12,000 = 120%), any wallet can repay the debt in ETH and receive the locked collateral. Because the default `collateralRatioBps` is only 20%, this condition is satisfied from draw; the economics are inverted for a teaching demo and are not legal foreclosure on a Hong Kong property.
 
 ## 3. Data flow — region selection to Sepolia receipt
 
@@ -47,7 +47,7 @@ Browser
 3. `submitApplication` sends `region`, `areaSqFt`, `downPaymentPercent`, `monthlyIncomeHKD`, `tenorYears`, `requestedLoanHKD`. The contract reads its own oracle price; the frontend does **not** supply property value.
 4. The receipt is parsed from the enriched `ApplicationSubmitted` event (valuation, LTV, DSR, risk score) with a tx hash and Etherscan link.
 5. The owner approves from `/deploy`; the borrower deposits the required ETH shown by `requiredCollateralWei(appId)` and calls `borrow(appId)`.
-6. `accrueInterest`, `repayETH` and `liquidate` emit loan-level events; `PortfolioAnalyticsCard` refreshes from paginated `getApplications(from,to)` rows plus active loan reads.
+6. `accrueInterest`, `repayETH` and `liquidate` emit loan-level events; `PortfolioAnalyticsCard` refreshes from paginated `getApplications(from,to)` rows only (the contract's per-loan getters are not yet called by the UI).
 
 ## 4. Challenges and lessons learned (retrospective)
 
@@ -116,7 +116,7 @@ No Sepolia receipt benchmark has been captured yet. Record for each transaction:
 | Reentrancy | `depositCollateral`, `withdrawCollateral`, `borrow`, `repayETH`, `liquidate` use a guard and CEI ordering | No external calls before state updates; ETH transfers happen last. |
 | Arithmetic | solc 0.8.26 checked math, no `unchecked`; bounded inputs and rates | Overflow is not the risk; logic bounds are. |
 | Oracle staleness | 30-day max age | Demo choice; a production mortgage product needs much shorter freshness and revaluation triggers. |
-| Liquidation economics | Threshold 120%, collateral ratio 20%, simple interest | Liquidator repays debt in ETH and receives collateral. This is a teaching incentive, not an auction or legal foreclosure. |
+| Liquidation economics | Threshold 120%, collateral ratio 20%, simple interest | With 20% collateral the <120% condition is true at draw; the liquidator pays ~100% of debt to take 20% collateral. Teaching simulation only; not an auction, oracle-driven cascade or legal foreclosure. |
 | Privacy | Application stores income/area/valuation on public Sepolia | Fictional figures only; production must store hashes/attestations off chain (`docs/REGULATORY.md`). |
 | Front-end trust boundary | Receipt parsing and previews are client-side | Contract is authoritative for underwriting; UI labels previews as simulated references. |
 

@@ -4,14 +4,14 @@
 
 A commercial-style Hong Kong spatial (3D) mortgage dashboard that runs entirely from the browser on Ethereum Sepolia. React 19 + TypeScript + Vite 8 + Tailwind CSS 4 provides the UI; React Three Fiber renders both a procedural map and a Blender-exported hologram; ethers v6 signs all chain calls through MetaMask. There is no backend, API key or custodial service.
 
-The current contract is `contracts/SpatialMortgageV2.sol`. It adds real teaching mechanics — oracle-derived valuation, bounded underwriting, owner approval, Sepolia ETH collateral, internal HKD debt, interest accrual, ETH repayment and liquidation — while keeping the original V1 registry frozen for audit continuity. The HKD loan is internal accounting, not a fiat/stablecoin disbursement.
+The current contract is `contracts/SpatialMortgageV2.sol`. It adds real teaching mechanics — oracle-derived valuation, bounded underwriting, owner approval, Sepolia ETH collateral, internal HKD debt, interest accrual, ETH repayment and liquidation — while the former V1 registry remains available only in git history for audit continuity. The HKD loan is internal accounting, not a fiat/stablecoin disbursement.
 
 ## Deliverable status
 
 | Area | Status | Evidence |
 | --- | --- | --- |
 | Architecture / UI | Complete | `DESIGN.md`, `src/app/`, `src/components/` |
-| Frozen V1 / deployable V2 | Complete in source, pending live redeploy | `contracts/SpatialMortgage.sol`, `contracts/SpatialMortgageV2.sol`, `docs/CONTRACT_NOTES.md` |
+| Deployable V2 (V1 only in git history) | Complete in source, pending live redeploy | `contracts/SpatialMortgageV2.sol`, `docs/CONTRACT_NOTES.md`; V1 source in commit `86c39c6^` |
 | Bindings / drift gate | Complete after V2 binding regeneration | `src/lib/contract.ts`, `scripts/verify-contract.mjs`, `npm run verify:contract` |
 | Wallet / Sepolia enforcement | Complete | `src/context/Web3Context.tsx`, `docs/WEB3.md` |
 | Pre-signature previews | Complete | `src/lib/mortgage.ts`, `MortgageDrawer.tsx`, `docs/UI_STATES.md` |
@@ -52,7 +52,7 @@ The current contract is `contracts/SpatialMortgageV2.sol`. It adds real teaching
 | Command | Result |
 | --- | --- |
 | `npx tsc -b` | 0 errors |
-| `npm test` | 18/18 after V2 bindings |
+| `npm test` | 19/19 after V2 bindings |
 | `npm run verify:contract` | V2 ABI/bytecode/runtime hash match solc 0.8.26 (--optimize + viaIR) |
 | `npm run analytics` | pass; deterministic stdout report from seeded `regionData.ts` |
 | `npm run build` | pass; expected Three.js chunk-size warning |
@@ -81,3 +81,7 @@ Fill after deploying V2 through MetaMask:
 - The rule score is explainable and deterministic, not trained ML.
 - Full on-chain history at scale needs an indexer; current views are bounded.
 - Live gas measurements are not invented; capture them from real receipts.
+- Liquidation economics are inverted with the default 20% collateral ratio: the `< 120% of debt` check is true from draw and the liquidator pays more ETH than the collateral received.
+- `setRiskParameters`, `accrueInterest`, `withdrawCollateral`, `getLoan` and `loanHealthFactorBps` are contract-only in this build; the UI does not call them.
+- The owner console ships 20,000 HKD/ETH and 120,000/110,000/90,000 HKD/sq.ft. defaults; the demo script and `regionData.ts` assume 200,000 HKD/ETH and 19,850/16,420/12,640 HKD/sq.ft.
+- `contracts/SpatialMortgage.sol` is not in the working tree; V1 survives only in git history (`86c39c6^`).

@@ -3,9 +3,11 @@
 Date: 2026-11-20
 Scope: **white screen only**. No new features, no dependency changes, no contract/workflow work.
 
-> Historical debug snapshot. The current deployable contract is `SpatialMortgageV2.sol`;
-> references below to `SpatialMortgage.sol` describe the project state at the time of the
-> white-screen incident and are retained for audit continuity.
+> Historical debug snapshot dated 2026-11-20. The current deployable contract is
+> `SpatialMortgageV2.sol`; references below to `SpatialMortgage.sol`, the removed root
+> `main.tsx`, the old bundle size and the pre-migration Tailwind setup describe the
+> project state at the time of the incident and are retained for audit continuity.
+> Current deltas are called out inline.
 
 ## 1. Symptom
 
@@ -15,7 +17,7 @@ Opening the app showed a blank white screen at `/`.
 
 1. **Primary cause — empty React entry point.**
    `index.html` loads `/src/main.tsx`, but that file was **0 bytes**. Nothing was ever mounted into `#root`, so the page stayed blank.
-   - Note: there is also a stale root-level `main.tsx` containing bootstrap code, but `index.html` never references it, and its relative imports (`./app/App`) would be wrong from the project root. It was intentionally left untouched.
+   - Note: at the time there was also a stale root-level `main.tsx` containing bootstrap code with root-relative imports; `index.html` never referenced it. That duplicate file has since been removed; the canonical entry is `src/main.tsx`.
 
 2. **Secondary cause — unresolved module in the 3D scene.**
    `src/components/map/RegionMesh.tsx` imported `motion` from `framer-motion-3d`, which is **not in `package.json`**. This made `tsc`/Vite fail to resolve the module, so even after restoring the entry point the app could still fail to load.
@@ -102,7 +104,7 @@ npm run build
 
 Result before fix: failed with 3 TypeScript errors (`framer-motion-3d`, unused `name`, unused `useState`).
 
-Result after fix: **passes** (`tsc -b && vite build`). Output includes `dist/index.html`, CSS, and JS bundle. Only remaining message is Vite's non-blocking chunk-size warning (bundle ~1.57 MB, Three.js).
+Result after fix: **passes** (`tsc -b && vite build`). Output includes `dist/index.html`, CSS, and JS bundle. Only remaining message is Vite's non-blocking chunk-size warning; the current build is `dist/assets/index-*.js` ~1.75 MB / ~514 kB gzip (Three.js), up from ~1.57 MB at the time of the incident.
 
 Dev-server smoke test:
 
@@ -114,24 +116,23 @@ curl -I http://localhost:5199/src/components/map/RegionMesh.tsx  # 200
 
 No Vite transform/resolve errors in the dev log after the fix.
 
-`npm run lint` (`oxlint`) was not run as part of this fix; the build/typecheck is the authoritative check for the white-screen issue.
+No lint script is configured in `package.json`; `npx tsc -b` and `npm run build` are the authoritative checks for the white-screen issue.
 
 ## 5. Project structure
 
 ```
 spatial-mortgage-terminal/
 ├── index.html                  # Vite HTML; loads /src/main.tsx  ← real entry
-├── main.tsx                    # stale duplicate bootstrap, NOT referenced (left untouched)
-├── package.json                # React 19, Vite 8, Tailwind 4, R3F 9, three, ethers 6, framer-motion, oxlint
+├── package.json                # React 19, Vite 8, Tailwind 4, R3F 9, three, ethers 6, framer-motion; no lint script
 ├── vite.config.ts              # react() + @tailwindcss/vite plugins
-├── tailwind.config.js          # v3-style theme config (see §6 note)
+├── tailwind.config.js          # legacy v3-style theme config; Tailwind 4 is loaded by @tailwindcss/vite (see §6)
 ├── tsconfig*.json              # app / node TS configs; strict unused checks
 ├── public/
 │   ├── favicon.svg
 │   └── icons.svg
 ├── assets/                     # static design assets (hero.png, react.svg, vite.svg)
 ├── contracts/
-│   └── SpatialMortgage.sol     # Solidity contract (not touched)
+│   └── SpatialMortgage.sol     # Solidity contract at the time; removed in `86c39c6`, current file is `SpatialMortgageV2.sol`
 ├── docs/
 │   ├── CONTRACT_NOTES.md
 │   ├── REGION_DATA.md
@@ -140,14 +141,10 @@ spatial-mortgage-terminal/
 │   └── WHITE_SCREEN_FIX_HANDOFF.md  ← this file
 ├── src/
 │   ├── main.tsx                # ✅ FIXED: React root + Web3Provider + globals.css
-│   ├── index.css               # @import "tailwindcss" (currently unused by app)
-│   ├── App.css                 # leftover Vite template CSS (unused)
 │   ├── vite-env.d.ts
-│   ├── types/
-│   │   ├── ethereum.d.ts       # window.ethereum typing
-│   │   └── mortgage.ts
+│   ├── styles/globals.css      # Tailwind import + dark glass/aurora theme
 │   ├── app/
-│   │   ├── App.tsx             # full-screen layout: SpatialCanvas + TopBar + ErrorBanner + MortgageDrawer
+│   │   ├── App.tsx             # BrowserRouter: `/`, `/dashboard`, `/spatial`, `/deploy` + global ErrorBanner
 │   │   └── providers.tsx       # empty placeholder (unused)
 │   ├── styles/
 │   │   └── globals.css         # Tailwind directives + dark #090b14 base + .glass-panel / .mono
@@ -192,8 +189,8 @@ spatial-mortgage-terminal/
 
 These are observations for the next agent, not white-screen blockers:
 
-- **Duplicate entry file:** root `main.tsx` still contains old bootstrap code with root-relative imports. `index.html` correctly uses `src/main.tsx`. Do not switch to the root file without fixing its imports.
+- **Duplicate entry file (resolved):** root `main.tsx` was removed after the incident. `index.html` correctly uses `src/main.tsx`; do not recreate a root bootstrap.
 - **Empty placeholder files:** `src/app/providers.tsx`, `src/context/UIContext.tsx`, and several `components/**` files are 0 bytes but are not imported anywhere, so they do not affect rendering.
-- **Tailwind v4 config:** `src/styles/globals.css` uses legacy `@tailwind base/components/utilities` directives and `tailwind.config.js` is not explicitly loaded via `@config`. Built CSS contains standard utilities (layout, cyan colors) but **not** custom theme utilities such as `.bg-void`, `.shadow-neon`, `.shadow-danger`. The dark background still comes from `globals.css` (`#090b14` on `html/body/#root`), so this did not cause the white screen. If polish is requested later, migrate to `@import "tailwindcss";` + `@config "../tailwind.config.js";` in `globals.css`.
+- **Tailwind v4 config (migrated):** `src/styles/globals.css` now uses `@import "tailwindcss";` with `@tailwindcss/vite`; the legacy `@tailwind base/components/utilities` note applied only at the time of the incident. The dark aurora background comes from `globals.css`, so this did not cause the white screen. `tailwind.config.js` remains as a legacy artifact and is not required for the current build.
 - **Bundle size warning:** Three.js makes the JS chunk >500 kB. Not a rendering failure.
 - **No wallet connected:** `Apply Mortgage (借錢)` starts disabled by design until MetaMask connects on Sepolia.

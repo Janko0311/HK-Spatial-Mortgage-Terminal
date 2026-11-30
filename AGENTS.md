@@ -5,7 +5,7 @@ Engineering rules and architecture map for AI agents working in this repo.
 ## Scope & Guardrails
 
 - **Sepolia teaching demo with real on-chain mechanics**: Commercial-style Hong Kong spatial (3D) mortgage dashboard. No backend server, API keys or secrets. All chain calls are browser-signed on Sepolia; all HKD figures and market prices are simulated.
-- **Contract boundary (updated with explicit user approval)**: `contracts/SpatialMortgage.sol` is the frozen V1 registry and MUST remain byte-for-byte unchanged for audit continuity. The current deployable contract is `contracts/SpatialMortgageV2.sol`. Agents may edit V2 and all frontend/docs files; do not edit V1 unless the user explicitly asks for a new migration.
+- **Contract boundary (updated with explicit user approval)**: `contracts/SpatialMortgageV2.sol` is the sole deployable contract. The former V1 registry `contracts/SpatialMortgage.sol` was removed from the working tree in commit `86c39c6` and survives only in git history; do not reintroduce it or claim it is present. Agents may edit V2 and all frontend/docs files.
 - **Current focus**:
   - **Phase 3 (Blender MCP)**: the `Spatial` link (`/spatial`) renders `public/models/hk_hologram_map.glb` via `HologramMap.tsx`; `/dashboard` deliberately keeps the procedural map.
   - **Phase 5 (DeFi mechanics)**: V2 adds oracle-derived valuations, ETH collateral, bounded LTV/DSR underwriting, owner approval, simulated loan draw, interest accrual, ETH repayment, and liquidation. It is still a testnet teaching simulation, not a production lender.
@@ -30,7 +30,7 @@ Engineering rules and architecture map for AI agents working in this repo.
 - `src/components/map/` — R3F canvas, procedural dashboard map, GLB hologram loader and `regionData.ts` (fixed region keys).
 - `src/components/dashboard/` — KPI strip, region selector, market intelligence, trend chart, portfolio analytics, risk snapshot and mortgage triggers.
 - `src/components/mortgage/MortgageDrawer.tsx` — Free-input loan form; V2 calls: `submitApplication`, `depositCollateral`, `borrow`, `repayETH`; parses the enriched receipt.
-- `src/components/web3/ContractDeployer.tsx` — Browser deployment of V2 and the owner console (approve/reject, oracle updates, parameters, liquidation).
+- `src/components/web3/ContractDeployer.tsx` — Browser deployment of V2 and the owner console (approve/reject, oracle updates, pause, liquidation, ownership transfer). `setRiskParameters` exists on-chain but has no UI control.
 - `src/context/Web3Context.tsx` — `ethers` v6 MetaMask state, Sepolia enforcement, provider/signer and shared errors.
 - `src/lib/contract.ts` — Generated V2 ABI + creation bytecode, address helpers, bytecode-identity check, region→enum map.
 - `src/lib/mortgage.ts` — Pure TS reference math mirroring V2 risk bands; still used for pre-signature previews and analytics.
@@ -42,7 +42,7 @@ Engineering rules and architecture map for AI agents working in this repo.
 - **Styling**: Reuse dark glass/aurora classes in `src/styles/globals.css` before custom CSS.
 - **Error Handling**: Surface wallet/form errors via `ErrorBanner` or inline UI alerts, never silent `console.error`.
 - **Contract/UI sync**: After editing `contracts/SpatialMortgageV2.sol`, run `npm run generate:bindings`, then update tests and docs in the same change.
-- **V1 frozen**: `contracts/SpatialMortgage.sol` and its historical notes in `docs/CONTRACT_NOTES.md` are retained for audit continuity. Do not point the frontend at V1 by accident.
+- **V1 historical only**: `contracts/SpatialMortgage.sol` is not in the working tree (removed in `86c39c6`); only its historical notes in `docs/CONTRACT_NOTES.md` and git history remain. Do not point the frontend at V1 by accident or restore V1 claims in docs.
 - **Traps to Avoid**:
   - Ignore intentionally empty placeholder files under `src/`.
   - Keep `Web3Provider` wrapping `App` in `src/main.tsx`.

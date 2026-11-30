@@ -40,7 +40,7 @@ Silent restore uses `eth_accounts`; `chainChanged` and `accountsChanged` re-run 
   - `borrow(appId)`
   - `repayETH(loanId)` payable
 - App IDs and loan IDs are read from enriched events; gas, Etherscan link, valuation, LTV/DSR and risk are shown in the receipt.
-- Owner console on `/deploy` calls `approveApplication`, `rejectApplication`, `setOracle`, `setRiskParameters`, `setPaused`, `transferOwnership`/`acceptOwnership` and `liquidate`.
+- Owner console on `/deploy` calls `approveApplication`, `rejectApplication`, `setOracle`, `setPaused`, `transferOwnership`/`acceptOwnership` and `liquidate`. `setRiskParameters`, `accrueInterest`, `withdrawCollateral` and the per-loan getters exist on-chain but have no UI control in this build.
 - `PortfolioAnalyticsCard` reads paginated `getApplications(from,to)` rows via one Multicall3 `aggregate3` call, with a sequential fallback.
 
 ## ethers v6 reminders

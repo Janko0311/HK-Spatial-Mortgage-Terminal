@@ -34,7 +34,7 @@
 - [x] `contracts/SpatialMortgageV2.sol`: oracle-derived valuation, LTV/DSR caps, bounded inputs
 - [x] Owner approval/rejection with actor and reason/event enrichment
 - [x] ETH collateral deposit/withdrawal, simulated loan draw, internal debt ledger
-- [x] Interest accrual, ETH repayment, collateral unlock and 120% liquidation
+- [x] Interest accrual, ETH repayment, collateral unlock and payable 120%-threshold liquidation (teaching economics; see `docs/CONTRACT_NOTES.md`)
 - [x] Two-step ownership, oracle role, pause, bounded parameter updates, pagination
 - [x] Regenerated V2 ABI/bytecode bindings and drift guard
 - [x] Frontend: deploy console owner flow, drawer deposit/borrow/repay, live portfolio refresh

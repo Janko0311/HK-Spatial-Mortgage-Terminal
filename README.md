@@ -9,10 +9,10 @@ A commercial-style Sepolia dApp for exploring Hong Kong mortgage scenarios throu
 - **Landing (`/`)** — product intro, wallet onboarding, feature overview.
 - **Dashboard (`/dashboard`)** — procedural 3D Hong Kong view, KPI/market/trend/risk cards, portfolio analytics, owner-independent mortgage drawer.
 - **Spatial (`/spatial`)** — GLB hologram map (`public/models/hk_hologram_map.glb`) with region selection synced to `RegionInfoCard` and the drawer.
-- **Deploy console (`/deploy`)** — browser-only deployment of `SpatialMortgageV2.sol`, plus an owner console for approvals, oracle updates, risk parameters, pause and liquidation.
+- **Deploy console (`/deploy`)** — browser-only deployment of `SpatialMortgageV2.sol`, plus an owner console for approvals, oracle updates, pause, liquidation and two-step ownership transfer.
 - **Wallet onboarding** — MetaMask detection, Sepolia switch/add, user-facing rejection and wrong-network states, silent reconnect from authorised accounts.
 - **Region intelligence** — seeded price/rate/demand data for Hong Kong Island, Kowloon and New Territories; preview LTV/DSR/health factor and +100/+200 bps stress before signing.
-- **V2 DeFi flow** — oracle-derived valuation from region price × saleable area; on-chain LTV/DSR caps; owner approval; ETH collateral deposit; simulated loan draw; interest accrual; ETH repayment; liquidation at a 120% collateralisation threshold.
+- **V2 DeFi flow** — oracle-derived valuation from region price × saleable area; on-chain LTV/DSR caps; owner approval; ETH collateral deposit; simulated loan draw; interest accrual; ETH repayment; payable liquidation using the contract's 120%-of-debt threshold (see Limitations).
 - **Receipts** — enriched events provide app ID, gas, valuation, risk score, loan ID and Etherscan link.
 
 Routes are `/`, `/dashboard`, `/spatial`, `/deploy`; unknown routes redirect to `/`. The sidebar `Mortgage` shortcut uses `/dashboard?tab=mortgage`.
@@ -46,7 +46,7 @@ npm run verify:contract
 3. In `/deploy`, use **Owner Console** to verify the oracle is fresh; update `HKD/ETH` and region prices if needed.
 4. On `/dashboard` or `/spatial`, open the drawer, select a region, enter loan/income/tenor/area/down payment, and submit. High LTV/DSR is rejected by the contract, not merely warned.
 5. Return to `/deploy` as the owner: **Approve** the pending application. The borrower then deposits the displayed required ETH collateral and clicks **Draw Simulated Loan**.
-6. Use **Repay ETH** in the drawer. If collateral value falls below 120% of debt, any wallet can call **Liquidate** from `/deploy`.
+6. Use **Repay ETH** in the drawer. With the default 20% collateral ratio the contract's `< 120% of debt` liquidation condition is already satisfied from draw; any wallet can sign **Liquidate** from `/deploy`, but the liquidator pays roughly the full debt in ETH to receive the 20% collateral (teaching simulation only).
 7. Refresh `/dashboard` to recompute live portfolio metrics from paginated on-chain application rows.
 8. Capture screenshots, tx hashes, CI logs and `npm run analytics` output into `docs/FINAL_REPORT.md` evidence checklist.
 
@@ -70,13 +70,13 @@ See `docs/DEMO_RUNBOOK.md` for the detailed, fail-safe sequence and viva script.
 `contracts/SpatialMortgageV2.sol` is a collateralised application/vault simulation:
 
 - `submitApplication(region, areaSqFt, downPaymentPercent, monthlyIncomeHKD, tenorYears, requestedLoanHKD)` derives property value from the owner-updated region price oracle; enforces area, loan, income, tenor, 70% LTV and 50% DSR caps.
-- `approveApplication(appId)` sets the approved amount to the validated requested loan and emits actor/valuation/risk data.
+- `approveApplication(appId)` stores `requestedLoanHKD`; LTV/DSR were validated on the amount remaining after down payment, so a 100%-down-payment application can pass while still borrowing the full requested amount (teaching limitation).
 - `depositCollateral()` accepts Sepolia ETH; `requiredCollateralWei(appId)` returns the amount needed for a drawn loan.
 - `borrow(appId)` locks collateral and opens an internal HKD debt balance; `repayETH(loanId)` reduces debt and unlocks collateral on full repayment.
-- `liquidate(loanId)` is callable when collateral value < 120% of debt; the liquidator repays the debt in ETH and receives the locked collateral.
+- `liquidate(loanId)` is payable when collateral value < `liquidationThresholdBps` of debt (default 12,000 = 120%). With the default 20% collateral ratio this holds at draw, so the economics are teaching-only and inverted; see `docs/CONTRACT_NOTES.md`.
 - Owner controls: two-step ownership transfer, separate oracle role, pause, bounded parameter updates, enriched events, paginated reads.
 
-`contracts/SpatialMortgage.sol` is the frozen V1 registry and is **not** deployed by the current frontend. Its historical scope and limitations are recorded in `docs/CONTRACT_NOTES.md`; V1 ABI/bytecode remain in git history for audit continuity.
+`contracts/SpatialMortgage.sol` was the V1 registry; it was removed from the working tree in commit `86c39c6` and is **not** deployed by the current frontend. Its historical scope and limitations are recorded in `docs/CONTRACT_NOTES.md`; V1 source, ABI and bytecode remain in git history only.
 
 ## Limitations
 
@@ -84,7 +84,9 @@ See `docs/DEMO_RUNBOOK.md` for the detailed, fail-safe sequence and viva script.
 - Oracle prices are seeded/owner-updated integers with a freshness window, not an external market feed.
 - Monthly payment uses a simple-interest approximation on chain; the TS `calculateRepayment` amortisation is the pre-signature preview reference.
 - No KYC/AML, sanctions screening, PIA, legal memo, APR disclosure or complaint channel is implemented (see `docs/REGULATORY.md`).
-- Liquidation is a teaching mechanism for testnet ETH collateral, not legal foreclosure on a Hong Kong property.
+- Liquidation is a teaching mechanism for testnet ETH collateral, not legal foreclosure on a Hong Kong property; with the default 20% collateral ratio the `< 120% of debt` check is already true at draw and the liquidator pays more ETH than the collateral received.
+- `setRiskParameters`, `accrueInterest`, `withdrawCollateral`, `getLoan` and `loanHealthFactorBps` exist on-chain but have no UI control in this build.
+- The owner console ships with 20,000 HKD/ETH and 120,000/110,000/90,000 HKD/sq.ft. defaults, while the demo script and `regionData.ts` assume 200,000 HKD/ETH and 19,850/16,420/12,640 HKD/sq.ft.; set the oracle explicitly before a demo.
 - Three.js produces a large JS chunk warning; it is expected and non-blocking.
 
 ## Documentation

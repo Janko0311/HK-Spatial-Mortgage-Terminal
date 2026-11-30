@@ -13,22 +13,22 @@
 
 ## Wrong network
 
-- Warning banner: "Wrong network detected. Please switch to Sepolia Testnet."
-- Attempt auto-switch; on code `4902`, offer to add Sepolia.
+- Warning banner: "Wrong Network — MetaMask must be on Sepolia Testnet (chain 11155111)."
+- `connect()` calls `wallet_switchEthereumChain`; on code `4902` it calls `wallet_addEthereumChain` with the Sepolia params.
 - `chainChanged` re-runs the Sepolia check; `isConnected` stays false until chain ID is `0xaa36a7`.
-- Rejecting the switch keeps the protected state.
+- Rejecting the switch leaves the wallet disconnected.
 
 ## Wallet connected
 
-- Show truncated address, Sepolia ETH balance and chain state.
-- Enable protected actions only when the configured contract is ready.
+- Show truncated address and Sepolia ETH balance in the top bar.
+- Protected actions require a stored contract address (`aura.spatialMortgage.address`) and a signer; runtime bytecode validation is **not** awaited before the "Contract ready" banner appears.
 - `accountsChanged` refreshes address/balance; clearing accounts returns to disconnected state.
 
 ## Contract address states
 
 - **Not deployed:** drawer shows "Contract not deployed on Sepolia" with a `/deploy` link.
-- **Invalid / wrong chain / no bytecode / wrong runtime identity:** show the validation reason; do not mark ready.
-- **Ready:** show "Contract ready" with truncated address only after async validation succeeds.
+- **Configured address:** drawer shows "Contract ready · <truncated address>" as soon as a signer and stored address exist.
+- Validation against the bundled V2 runtime identity happens at submit/deposit/borrow/repay and when `/deploy` loads owner state; a mismatch is shown inline and the action aborts. There is no proactive "invalid address" banner before the first action.
 
 ## Region selection
 
@@ -39,39 +39,38 @@
 ## Mortgage drawer
 
 - Show free-input loan, saleable-area slider, income, tenor and down payment.
-- Preview monthly repayment, DSR, LTV, health factor, total interest and +100/+200 bps shocks.
+- Preview monthly repayment, total interest, DSR, LTV, health-factor band and +100/+200 bps shocks from `src/lib/mortgage.ts` and static `regionData.ts` prices, **not** from the contract oracle; the contract re-checks with its own oracle at submit/borrow.
 - Label the 70% LTV/50% DSR values as enforced **demo policy parameters**, not full HKMA compliance.
-- Show derived oracle valuation and freshness; the contract reads its own oracle.
 - Before signing, disclose that the HKD loan is internal accounting and no fiat/NFT is transferred.
 
 ## Submission and receipt
 
 - `submitting`: disable actions, show spinner and keep the tx hash if available.
-- `error`: show user-facing revert reason; if a tx was sent, include its hash and Etherscan link.
-- `done`: show app ID, valuation, LTV, DSR, risk score, gas, Etherscan link and tx hash.
-- A missing app ID or zero gas must be labelled "unavailable", never rendered as a successful value without qualification.
+- `error`: show user-facing revert reason; decoded application ID is included when present. `sendAction` timeouts do not include the tx hash.
+- `done`: show application ID (or `—` if missing), on-chain valuation, LTV/DSR/risk (or `Unavailable`), gas in ETH (renders `0.000000 ETH` when unavailable), Etherscan link and tx hash.
 
 ## Owner console (`/deploy`)
 
-- Show owner address, oracle address, paused state, current rate/threshold parameters and oracle freshness.
+- Show owner address, oracle address, paused state, current rate/threshold parameters and `oracleUpdatedAt` freshness.
 - Pending applications can be approved or rejected with a reason code.
 - Oracle update form: HKD/ETH (18-decimal WAD) and three region prices.
-- Risk parameter update form with bounded inputs.
-- Unhealthy active loans display a Liquidate action; the liquidator supplies debt repayment in ETH.
+- Liquidation takes a manual loan ID and ETH amount; there is no scanned list of unhealthy loans or health-factor display.
+- Two-step ownership transfer (`transferOwnership` / `acceptOwnership`).
+- `setRiskParameters`, `accrueInterest`, `withdrawCollateral` and the per-loan getters exist on-chain but have no UI control in this build.
 
 ## Collateral and loan states
 
-- After approval, borrower sees required collateral in ETH from `requiredCollateralWei(appId)`.
-- Insufficient available collateral disables `Draw Simulated Loan` with an inline reason.
-- Active loan shows principal, debt, accrued interest, collateral value and health factor.
-- Repay ETH form validates amount > 0 and <= available ETH; full repayment unlocks collateral.
-- Liquidated application is terminal; no borrow/repay actions remain.
+- After approval, enter an application ID to load `requiredCollateralWei(appId)` from the contract.
+- `Deposit Collateral` requires a positive amount; otherwise the button is enabled whenever the contract is ready and no action is pending, even if the amount exceeds the borrower's ETH balance (the transaction will revert).
+- `Draw Simulated Loan` calls `borrow(appId)`; it is not proactively disabled by a balance check.
+- `Repay ETH` validates amount > 0; it does not check the wallet balance and does not display principal/debt/accrued interest/health factor because `getLoan` and `loanHealthFactorBps` are not called by the UI.
+- Liquidated applications are terminal on-chain (`Status.Liquidated` = 6); the UI does not proactively disable borrow/repay, so those calls revert if attempted.
 
 ## Portfolio analytics
 
 - Show loading on initial read, not the "not deployed" empty state.
 - Show inline error if validation or Multicall3 read fails.
-- Disclose that metrics come from up to 50 paginated on-chain rows and that "TVL" is internal HKD accounting, not escrowed funds.
+- Metrics come from up to 50 paginated on-chain rows (`getApplications(0,49)`, then `50,99`) via Multicall3 `0xcA11bde05977b3631167028862bE2a173976CA11`; "TVL" is internal HKD accounting, not escrowed funds.
 
 ## Page layout principle
 

@@ -62,14 +62,14 @@ If any live step fails, **stop and explain the observed error**. Do not hide it,
 4. Find the pending application and click Approve. Record the tx.
 5. Optionally show Reject with a reason code on a separate dummy application.
 
-**Say:** "Approval is owner-only, the amount is fixed to the validated requested loan, and the event carries actor, valuation and risk data."
+**Say:** "Approval is owner-only and stores the requested loan amount, while LTV/DSR were checked on the amount remaining after down payment; the event carries actor, valuation and risk data." Flag the 100%-down-payment mismatch in `docs/CONTRACT_NOTES.md` if asked.
 
 **Recovery:** wrong wallet → switch accounts; paused → unpause; stale oracle → update; wrong role → use the owner wallet.
 
 ## Step 5 — Collateral and borrow
 
 1. Switch back to the borrower wallet.
-2. Read `requiredCollateralWei(appId)` from the drawer/console (e.g. 100,000 HKD approved at 200,000 HKD/ETH = 0.100000 ETH at the default 20% collateral ratio).
+2. After the Step 4 oracle update, read `requiredCollateralWei(appId)` in the drawer (e.g. 100,000 HKD approved at 200,000 HKD/ETH = 0.100000 ETH at the 20% collateral ratio). The console defaults (20,000 HKD/ETH; 120,000/110,000/90,000 HKD/sq.ft.) would require far more ETH.
 3. Sign `depositCollateral()` with enough Sepolia ETH. Show the collateral balance increasing.
 4. Click `Draw Simulated Loan` → `borrow(appId)`. Show loan ID, principal, debt and locked collateral.
 5. Refresh portfolio metrics.
@@ -80,12 +80,12 @@ If any live step fails, **stop and explain the observed error**. Do not hide it,
 
 ## Step 6 — Accrue / repay / liquidate
 
-1. Show `accrueInterest(loanId)` and the increased debt.
+1. Explain that debt is written up on-chain by `accrueInterest(loanId)`, `repayETH(loanId)` or `liquidate(loanId)`; this build has **no UI button** for standalone `accrueInterest`, so the drawer balance updates when repayment/liquidation is signed.
 2. Sign `repayETH(loanId)` with a small ETH amount. Show debt reduction and collateral release on full repayment.
-3. For liquidation, use a **separate** active loan: owner lowers `hkdPerEthWad` to simulate a collateral price drop, then any wallet signs `liquidate(loanId)` once the 120% threshold is breached.
+3. For liquidation, use a **separate** active loan. The contract check is `collateralValueHKD * 10,000 < debt * 12,000`, so with the default 20% collateral ratio it is already satisfied from draw; no price drop is required. Lowering `hkdPerEthWad` only increases the ETH a liquidator must pay. Any wallet can sign `liquidate(loanId)` from `/deploy` with enough Sepolia ETH.
 4. Record liquidation tx and explain that this is a testnet collateral mechanism, not legal foreclosure.
 
-**Recovery:** if the loan is healthy, liquidation correctly reverts; do not force it. Use the saved unhealthy-loan screenshot or skip with the disclosure.
+**Recovery:** with default parameters there is no "healthy loan" revert to demonstrate; if a liquidation call fails, read the revert reason (wrong loan ID, already liquidated, insufficient liquidator ETH, stale oracle or paused contract). Do not claim a healthy-loan rejection.
 
 ## Step 7 — Portfolio and close
 
