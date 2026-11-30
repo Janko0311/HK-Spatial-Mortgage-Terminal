@@ -52,3 +52,77 @@ Copy the generated `.abi` and `.bin` into `SPATIAL_MORTGAGE_ABI` and
 - User has testnet ETH for gas
 - Function arguments follow contract types (uint256 values are BigInts)
 - Region enum values match frontend mapping (HK Island 0, Kowloon 1, NT 2)
+
+## V1 Current Limitations (Testnet Simulation)
+`SpatialMortgage.sol` is an **uncollateralized application ledger**, not a lending
+protocol. It records applications and statuses; it does not create, secure, or
+recover a loan:
+
+- **Self-reported figures:** `propertyValueHKD` and `requestedLoanHKD` are supplied
+  verbatim by the frontend. There is no independent valuation, no appraisal feed,
+  and no on-chain check tying the loan to a verified property value. The contract
+  only validates non-zero/percent bounds (see `submitApplication`), so any HKD
+  figure can be recorded for a minimal gas cost.
+- **No funds are escrowed:** no ETH, stablecoin, or fiat-equivalent value is held by
+  the contract. `approveApplication` merely sets `status = Approved` and writes
+  `approvedLoanHKD`; no disbursement occurs, and Sepolia ETH only pays gas.
+- **No collateral lock or foreclosure:** there is no property title representation,
+  no collateral transfer into the contract, and no foreclosure/repossession path.
+  There is no repayment schedule, missed-installment tracking, grace period, or
+  recovery mechanism, so a default has no on-chain consequence. Ownership checks
+  (`onlyOwner`, `onlyApplicant`) only gate status changes, not assets.
+
+These limits are intentional for the frontend-only Sepolia demo and must not be
+interpreted as production underwriting, legal compliance, or asset backing.
+
+## V2 Production RWA Architecture (Roadmap)
+The following are required before this can be considered a production-ready Hong
+Kong RWA mortgage protocol. None are implemented in V1; the V1 ABI stays frozen.
+
+### Trusted Valuation Oracle
+- Replace self-reported values with an off-chain appraisal: Hong Kong RVD/
+  Lands Department transaction data plus a bank or licensed surveyor valuation
+  feed, delivered on-chain via a Chainlink-style oracle or a verified appraiser
+  signature (`ECDSA.recover`) with a freshness (`timestamp`) check.
+- The contract derives the maximum loan from the attested valuation and enforces
+  a strict LTV cap on-chain, e.g. **max 70% LTV under HKMA guidelines** for the
+  relevant property class, reverting any `submitApplication` or drawdown whose
+  loan/valuation ratio exceeds the cap. Include a valuation-staleness window and
+  revaluation trigger for material market moves.
+
+### ERC-721 Property Title Deed & Escrow
+- Represent each legal property title deed as an **ERC-721 NFT** backed by a
+  special-purpose vehicle (SPV)/legal wrapper that holds the real-world title and
+  makes the NFT legally enforceable, with the registry mapping a deed ID to the
+  token.
+- On loan activation, transfer the Property NFT into the mortgage contract (the
+  escrow) and keep it locked there for the life of the loan. Release it back to
+  the borrower only when the obligation is fully discharged — i.e. when
+  `status == Repaid` (a new V2 status; V1 has no `Repaid` state). Ownership and
+  transfers while encumbered must be restricted.
+
+### Default & Foreclosure Mechanism
+- Track the repayment schedule and missed installments on-chain (or via verified
+  payment attestations), with a defined grace period before default is declared.
+- Upon default beyond the grace period, expose `foreclose(appId)` (access-limited
+  to the protocol/liquidator role) which transfers the locked Property NFT to the
+  protocol treasury, or initiates an on-chain **Dutch auction** to liquidate the
+  deed and recover outstanding principal plus accrued interest/costs. Proceeds
+  are applied to the debt with any surplus returned per the legal terms; a
+  borrower cure path and event logs are required.
+
+## Frontend Simulation Strategy (Phase 2/3 Bridge)
+The UI previews these V2 controls client-side while keeping the V1 Sepolia ABI
+and `submitApplication` signature unchanged:
+
+- **Oracle Valuation estimate:** use the selected region's seeded property data as
+  a simulated appraisal value in the repayment/DSR calculations, labelled as an
+  estimate rather than an on-chain feed.
+- **LTV cap warning:** compute loan / estimated value in the drawer and surface a
+  warning when the implied LTV exceeds **70%**, without changing the contract's
+  validation rules.
+- **Simulated Collateral Pledge status:** display a collateral-pledged / pending
+  status in the UI narrative only; no NFT is minted, transferred, or locked.
+- On submission, the frontend still sends the same V1 parameters and records a
+  simulated on-chain receipt, so the demo remains reproducible while the roadmap
+  above documents the real RWA controls that are not yet present.

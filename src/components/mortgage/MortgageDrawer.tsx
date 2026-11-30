@@ -18,6 +18,7 @@ import {
   REGION_TO_ENUM,
   SPATIAL_MORTGAGE_ABI,
 } from '../../lib/contract'
+import { REGION_MARKET_DATA } from '../map/regionData'
 import type { RegionKey } from '../map/regionData'
 
 type Props = {
@@ -32,9 +33,18 @@ type SubmissionReceipt = {
   loanHKD: string
   gasEth: string
   explorerUrl: string
+  rwaStatus: string
 }
 
 const LOAN_PRESETS = ['100', '1,000', '100,000', '10,000,000']
+
+const REGION_DEED_CODE: Record<RegionKey, string> = {
+  'hong-kong-island': 'HKI',
+  kowloon: 'KLN',
+  'new-territories': 'NT',
+}
+
+const LTV_CAP_PERCENT = 70
 
 const sanitizeDigits = (value: string) => value.replace(/[^0-9]/g, '')
 
@@ -90,6 +100,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
   const [loanInput, setLoanInput] = useState('100000')
   const [incomeInput, setIncomeInput] = useState('50000')
   const [tenorInput, setTenorInput] = useState('30')
+  const [saleableAreaSqFt, setSaleableAreaSqFt] = useState(500)
   const [propertyInput, setPropertyInput] = useState('0')
   const [downPaymentInput, setDownPaymentInput] = useState('0')
   const [deployedAddress, setDeployedAddress] = useState<string | null>(null)
@@ -108,6 +119,13 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
   const loan = toNumber(loanInput)
   const income = toNumber(incomeInput)
   const tenor = toNumber(tenorInput)
+
+  const pricePerSqFt = Number(
+    REGION_MARKET_DATA[region].avgPrice.replace(/[^0-9]/g, '')
+  )
+  const oracleValuationHKD = pricePerSqFt * saleableAreaSqFt
+  const ltvPercent = oracleValuationHKD > 0 ? (loan / oracleValuationHKD) * 100 : 0
+  const highLtv = ltvPercent > LTV_CAP_PERCENT
 
   const figures = useMemo(() => {
     const principal = loan
@@ -180,6 +198,9 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
         loanHKD: formatHKD(loan),
         gasEth: Number(formatEther(gasWei)).toFixed(6),
         explorerUrl: `https://sepolia.etherscan.io/tx/${tx.hash}`,
+        rwaStatus: highLtv
+          ? 'Flagged for Manual Underwriting'
+          : 'Pending Title Deed NFT Escrow',
       })
       setStatus('done')
     } catch (err: any) {
@@ -287,6 +308,59 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                 </select>
               </label>
 
+              <div className="glass-soft rounded-[24px] p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="section-eyebrow">Simulated RWA oracle</div>
+                  <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-2.5 py-1 text-[10px] uppercase tracking-wider text-sky-200">
+                    V2 preview
+                  </span>
+                </div>
+                <div className="mt-4">
+                  <div className="mb-2 flex items-baseline justify-between gap-3">
+                    <span className="text-xs uppercase tracking-[0.18em] text-slate-400">
+                      Saleable area
+                    </span>
+                    <span className="mono text-sm text-white">
+                      {formatHKD(saleableAreaSqFt)} sq.ft.
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={200}
+                    max={2000}
+                    step={50}
+                    value={saleableAreaSqFt}
+                    onChange={(event) => setSaleableAreaSqFt(event.target.valueAsNumber)}
+                    aria-label="Saleable area in square feet"
+                    className="w-full accent-sky-400"
+                  />
+                  <div className="mono mt-1 flex justify-between text-[10px] text-slate-500">
+                    <span>200</span>
+                    <span>2,000 sq.ft.</span>
+                  </div>
+                </div>
+                <div className="mt-4 grid gap-2 rounded-2xl border border-white/8 bg-black/20 px-4 py-3 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-slate-400">Oracle Est. Valuation</span>
+                    <span className="mono text-sm text-white">
+                      HK${formatHKD(oracleValuationHKD)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-slate-400">Mock Title Deed NFT</span>
+                    <span className="mono text-[11px] text-sky-200">
+                      #HK-PROP-{REGION_DEED_CODE[region]}-01
+                    </span>
+                  </div>
+                </div>
+                <p className="mt-3 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  Deterministic estimate from {REGION_LABELS[region]} at HK$
+                  {formatHKD(pricePerSqFt)}/sq.ft. — simulated off-chain, not sent to the
+                  contract.
+                </p>
+              </div>
+
               <div>
                 <Field
                   label="Requested loan"
@@ -354,6 +428,16 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     </div>
                   </div>
                   <div>
+                    <div className="text-[11px] text-slate-400">LTV Ratio</div>
+                    <div
+                      className={`mono mt-1 text-xl ${
+                        highLtv ? 'text-rose-300' : 'text-emerald-300'
+                      }`}
+                    >
+                      {ltvPercent.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
                     <div className="text-[11px] text-slate-400">Total repayment</div>
                     <div className="mono mt-1 text-sm text-slate-200">
                       HK${formatHKD(figures.totalRepayment)}
@@ -366,10 +450,28 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     </div>
                   </div>
                 </div>
+                {highLtv ? (
+                  <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-[11px] leading-5 text-amber-200">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      High LTV Warning (&gt;70%): Exceeds standard HKMA collateral cap.
+                      In V2 production, additional collateral or higher down payment is
+                      required before Title NFT lock.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="mt-4 flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-400/8 px-3 py-2 text-[11px] text-emerald-200">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Collateral Coverage: Healthy (≤70% LTV — Title Deed Escrow Eligible)
+                    </span>
+                  </div>
+                )}
                 <p className="mt-4 flex items-start gap-2 text-[11px] leading-5 text-slate-400">
                   <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   Indicative amortization at 3.5% p.a. DSR is monthly repayment divided
-                  by monthly income. The contract stores your loan figure as-is.
+                  by monthly income. LTV uses the simulated oracle valuation. The
+                  contract stores your loan figure as-is.
                 </p>
               </div>
 
@@ -383,6 +485,11 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Submitting to Sepolia...
                   </>
+                ) : highLtv ? (
+                  <>
+                    Submit Uncapped Demo Application
+                    <ArrowRight className="h-4 w-4" />
+                  </>
                 ) : (
                   <>
                     Submit on-chain application
@@ -390,6 +497,10 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                   </>
                 )}
               </button>
+              <p className="text-center text-[11px] leading-5 text-slate-500">
+                Sepolia demo only — the contract stores the loan as-is. V2 would enforce
+                the 70% LTV cap before locking the Title Deed NFT.
+              </p>
 
               {errorMessage && (
                 <div className="flex items-start gap-2 rounded-2xl border border-rose-400/25 bg-rose-400/8 px-4 py-3 text-sm text-rose-200">
@@ -416,6 +527,10 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
                     <div className="flex justify-between gap-3">
                       <span className="text-slate-400">Gas spent</span>
                       <span className="mono text-white">{receipt.gasEth} SEP</span>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-slate-400">Collateral Lock (V2 Preview):</span>
+                      <span className="mono text-right text-white">{receipt.rwaStatus}</span>
                     </div>
                   </div>
                   <a
