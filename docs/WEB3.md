@@ -65,14 +65,16 @@ are silently logged to the console.
   and waits for the receipt (`MortgageDrawer.tsx`, `handleSubmit`)
 - Application IDs are read from the `ApplicationSubmitted` event in the receipt (same
   function); gas spent and an Etherscan link are shown in the receipt
-- `PortfolioAnalyticsCard` reads up to 25 application rows from the registry when a
-  provider and configured address are available (`PortfolioAnalyticsCard.tsx:17-56`)
+- `PortfolioAnalyticsCard` reads up to 25 application rows from the registry via one
+  Multicall3 `aggregate3` call, with a sequential fallback, when a provider and configured
+  address are available (`PortfolioAnalyticsCard.tsx`)
 
 ## LTV wording
-The 70% LTV value in the drawer is a **demo reference threshold** used for a warning and
-risk banding. It is not an HKMA rule claim and is not enforced by V1. The contract records
-the loan figure verbatim; the displayed LTV is derived from the simulated appraisal in
-the drawer. See `docs/REGULATORY.md` section 8 and `docs/CONTRACT_NOTES.md`.
+The 70% LTV value in the drawer matches the HKMA headline limit standardised on
+16 Oct 2024, but is used only as a **demo reference threshold** for a warning and
+risk banding. It is not a full HKMA policy implementation and is not enforced by V1. The
+contract records the loan figure verbatim; the displayed LTV is derived from the simulated
+appraisal in the drawer. See `docs/REGULATORY.md` section 8 and `docs/CONTRACT_NOTES.md`.
 
 ## ethers v6 Reminder
 Use:

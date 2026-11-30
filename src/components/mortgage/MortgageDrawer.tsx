@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Contract, formatEther } from 'ethers'
+import { Contract, formatEther, type ContractTransactionReceipt } from 'ethers'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
@@ -20,6 +20,7 @@ import {
   validateDeployedContractAddress,
 } from '../../lib/contract'
 import { calculateEffectiveLoan, calculateLtv, calculateRepayment } from '../../lib/mortgage'
+import { isUserRejection, parseMarketPrice, parseWholeNumber } from '../../lib/wallet'
 import { RiskAnalyticsPanel } from '../dashboard/RiskAnalyticsPanel'
 import { REGION_MARKET_DATA } from '../map/regionData'
 import type { RegionKey } from '../map/regionData'
@@ -62,17 +63,27 @@ const isWithinSafeInteger = (value: string) => {
 
 const toBigInt = (value: string) => BigInt(sanitizeDigits(value) || '0')
 
-const toNumber = (value: string) => {
-  const digits = sanitizeDigits(value)
-  if (!digits) return 0
-  const parsed = Number(digits)
-  return Number.isFinite(parsed) && parsed <= MAX_INPUT_VALUE ? parsed : Number.NaN
-}
-
 const formatHKD = (value: number) =>
   new Intl.NumberFormat('en-HK', { maximumFractionDigits: 0 }).format(
     Number.isFinite(value) ? value : 0
   )
+
+const waitWithTimeout = async <T,>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('Confirmation timed out. Check the transaction on Sepolia Etherscan.')),
+          timeoutMs
+        )
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 function Field({
   label,
@@ -129,7 +140,11 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
   }, [selectedRegion, open])
 
   useEffect(() => {
-    if (open) setDeployedAddress(readStoredContractAddress())
+    if (!open) return
+    setDeployedAddress(readStoredContractAddress())
+    setStatus('idle')
+    setErrorMessage(null)
+    setReceipt(null)
   }, [open])
 
   useEffect(() => {
@@ -155,12 +170,12 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
     }
   }, [open, onClose])
 
-  const loan = toNumber(loanInput)
-  const income = toNumber(incomeInput)
-  const tenor = toNumber(tenorInput)
-  const downPaymentPercent = Math.min(100, Math.max(0, toNumber(downPaymentInput)))
+  const loan = parseWholeNumber(loanInput)
+  const income = parseWholeNumber(incomeInput)
+  const tenor = parseWholeNumber(tenorInput)
+  const downPaymentPercent = Math.min(100, Math.max(0, parseWholeNumber(downPaymentInput)))
 
-  const pricePerSqFt = Number(REGION_MARKET_DATA[region].avgPrice.replace(/[^0-9]/g, ''))
+  const pricePerSqFt = parseMarketPrice(REGION_MARKET_DATA[region].avgPrice)
   const annualRate = Number(REGION_MARKET_DATA[region].mortgageRate.replace(/[^0-9.]/g, '')) / 100
 
   const oracleValuationHKD = pricePerSqFt * saleableAreaSqFt
@@ -234,6 +249,8 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
     setErrorMessage(null)
     setReceipt(null)
 
+    let submittedTxHash: string | null = null
+
     try {
       const contract = new Contract(deployedAddress, SPATIAL_MORTGAGE_ABI, signer)
       const tx = await contract.submitApplication(
@@ -244,7 +261,11 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
         toBigInt(tenorInput),
         toBigInt(loanInput)
       )
-      const result = await tx.wait()
+      submittedTxHash = tx.hash
+      const result = (await waitWithTimeout(
+        tx.wait(),
+        120000
+      )) as ContractTransactionReceipt | null
 
       let appId: string | null = null
       for (const log of result?.logs ?? []) {
@@ -259,7 +280,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
         }
       }
 
-      const gasPrice = (result as any)?.gasPrice ?? 0n
+      const gasPrice = (result as any)?.gasPrice ?? (tx as any)?.gasPrice ?? 0n
       const gasWei = ((result as any)?.gasUsed ?? 0n) * gasPrice
 
       setReceipt({
@@ -275,11 +296,10 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
       setStatus('done')
     } catch (err: any) {
       setStatus('error')
-      if (err?.code === 'ACTION_REJECTED' || err?.code === 4001) {
-        setErrorMessage('You rejected the transaction in MetaMask.')
-      } else {
-        setErrorMessage(err?.shortMessage ?? err?.message ?? 'Submission failed.')
-      }
+      const detail = isUserRejection(err)
+        ? 'You rejected the transaction in MetaMask.'
+        : err?.shortMessage ?? err?.message ?? 'Submission failed.'
+      setErrorMessage(submittedTxHash ? `${detail} Tx: ${submittedTxHash}` : detail)
     }
   }
 
@@ -441,7 +461,7 @@ export function MortgageDrawer({ open, onClose, selectedRegion }: Props) {
               <div>
                 <Field
                   label="Requested loan"
-                  hint="free input · not tied to property price"
+                  hint="whole HKD · not tied to property price"
                   value={loanInput}
                   onChange={setLoanInput}
                   prefix="HK$"

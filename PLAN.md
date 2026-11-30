@@ -36,7 +36,7 @@
 ## Phase 4: A-Grade Compliance, Testing & Documentation (COMPLETE)
 
 - [x] **4.1 Regulatory analysis** — `docs/REGULATORY.md` maps HKMA, Cap. 163, AMLO/SFC VASP/VATP, PDPO, consumer duties, enforcement, and an owned compliance register
-- [x] **4.2 Node test suite + CI** — `npm test` (10 tests: 7 in `tests/mortgage.test.mjs`, 3 in `tests/contract.test.mjs`) plus `npm run verify:contract` in `.github/workflows/ci.yml`
+- [x] **4.2 Node test suite + CI** — `npm test` (18 tests: 7 in `tests/mortgage.test.mjs`, 6 in `tests/contract.test.mjs`, 5 in `tests/wallet.test.mjs`) plus `npm run verify:contract` in `.github/workflows/ci.yml`
 - [x] **4.3 V2 concepts documented as roadmap, not implemented** — there is **no** `contracts/SpatialMortgageV2.sol`; oracle, title-NFT escrow, foreclosure and production controls are labelled proposals in `docs/CONTRACT_NOTES.md`
 - [x] **4.4 Documentation refresh (this change)** — README, PLAN, AGENTS, DESIGN, CONTRACT_NOTES, WEB3, UI_STATES, REGION_DATA and REGULATORY match the shipped code
 - [x] **4.5 Post-audit hardening** — error boundary, lazy `/spatial`, GLB preload removal, Web3 session lifecycle, input/address guards, deterministic region mesh, and no false HKMA/escrow claims

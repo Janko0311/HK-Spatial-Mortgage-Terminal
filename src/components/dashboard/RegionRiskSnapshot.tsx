@@ -1,5 +1,6 @@
 import { RiskAnalyticsPanel } from './RiskAnalyticsPanel'
 import { REGION_MARKET_DATA, type RegionKey } from '../map/regionData'
+import { parseMarketPrice } from '../../lib/wallet'
 
 type Props = {
   selectedRegion: RegionKey | null
@@ -21,7 +22,7 @@ export function RegionRiskSnapshot({ selectedRegion }: Props) {
   }
 
   const data = REGION_MARKET_DATA[selectedRegion]
-  const pricePerSqFt = Number(data.avgPrice.replace(/[^0-9]/g, ''))
+  const pricePerSqFt = parseMarketPrice(data.avgPrice)
   const valuation = pricePerSqFt * 500
   const loan = valuation * (MAX_LTV_PERCENT / 100)
   const annualRate = Number(data.mortgageRate.replace(/[^0-9.]/g, '')) / 100

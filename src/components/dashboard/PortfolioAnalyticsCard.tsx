@@ -11,6 +11,20 @@ import { summarizeApplications, type ApplicationRecord, type PortfolioMetrics } 
 
 const CURRENCY = new Intl.NumberFormat('en-HK', { maximumFractionDigits: 0 })
 const MAX_ROWS = 25n
+const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11'
+const MULTICALL3_ABI = [
+  'function aggregate3((address target, bool allowFailure, bytes callData)[] calls) view returns ((bool success, bytes returnData)[] returnData)',
+]
+
+type ApplicationRow = {
+  propertyValueHKD: bigint
+  requestedLoanHKD: bigint
+  approvedLoanHKD: bigint
+  status: bigint
+}
+
+const toSafeNumber = (value: bigint) =>
+  value > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(value)
 
 export function PortfolioAnalyticsCard() {
   const { provider, isConnected } = useWeb3()
@@ -48,31 +62,63 @@ export function PortfolioAnalyticsCard() {
       const nextId = (await contract.nextApplicationId()) as bigint
       if (loadId !== activeLoadRef.current) return
       const lastId = nextId < MAX_ROWS + 1n ? nextId : MAX_ROWS + 1n
-      const records: ApplicationRecord[] = []
+      const ids: bigint[] = []
+      for (let id = 1n; id < lastId; id += 1n) ids.push(id)
 
-        for (let id = 1n; id < lastId; id += 1n) {
+      const calls = ids.map((id) => ({
+        target: contractAddress,
+        allowFailure: false,
+        callData: contract.interface.encodeFunctionData('applications', [id]),
+      }))
+
+      let rows: ApplicationRow[]
+      try {
+        const multicall = new Contract(MULTICALL3_ADDRESS, MULTICALL3_ABI, provider)
+        const results = (await multicall.aggregate3(calls)) as Array<{
+          success: boolean
+          returnData: string
+        }>
+        rows = results.map((result) => {
+          if (!result.success) throw new Error('Multicall read failed')
+          const decoded = contract.interface.decodeFunctionResult('applications', result.returnData)
+          return {
+            propertyValueHKD: BigInt(decoded.propertyValueHKD),
+            requestedLoanHKD: BigInt(decoded.requestedLoanHKD),
+            approvedLoanHKD: BigInt(decoded.approvedLoanHKD),
+            status: BigInt(decoded.status),
+          }
+        })
+      } catch {
+        rows = []
+        for (const id of ids) {
           const app = await contract.applications(id)
-          if (loadId !== activeLoadRef.current) return
-          const propertyValue = BigInt(app.propertyValueHKD)
-          const requested = BigInt(app.requestedLoanHKD)
-          const approved = BigInt(app.approvedLoanHKD)
-          const statusNumber = Number(app.status)
-          const ltvPercent =
-            propertyValue > 0n ? Number((requested * 10000n) / propertyValue) / 100 : 0
-
-          records.push({
-            requestedHKD: Number(requested),
-            approvedHKD: Number(approved),
-            ltvPercent,
-            status: ['Pending', 'Approved', 'Rejected', 'Cancelled'][statusNumber] ?? 'Pending',
+          rows.push({
+            propertyValueHKD: BigInt(app.propertyValueHKD),
+            requestedLoanHKD: BigInt(app.requestedLoanHKD),
+            approvedLoanHKD: BigInt(app.approvedLoanHKD),
+            status: BigInt(app.status),
           })
         }
+      }
 
       if (loadId !== activeLoadRef.current) return
+      const records: ApplicationRecord[] = rows.map((row) => {
+        const propertyValue = row.propertyValueHKD
+        const requested = row.requestedLoanHKD
+        const statusNumber = Number(row.status)
+        return {
+          requestedHKD: toSafeNumber(requested),
+          approvedHKD: toSafeNumber(row.approvedLoanHKD),
+          ltvPercent:
+            propertyValue > 0n ? Number((requested * 10000n) / propertyValue) / 100 : 0,
+          status: ['Pending', 'Approved', 'Rejected', 'Cancelled'][statusNumber] ?? 'Pending',
+        }
+      })
       setMetrics(summarizeApplications(records))
-    } catch {
+    } catch (error: unknown) {
       if (loadId !== activeLoadRef.current) return
-      setError('Unable to read application data from the configured contract.')
+      const detail = error instanceof Error ? error.message : 'Unknown error.'
+      setError(`Unable to read application data from the configured contract. ${detail}`)
       setMetrics(null)
     } finally {
       if (loadId === activeLoadRef.current) setLoading(false)

@@ -101,15 +101,18 @@ a simulation.
     recover the app id (`:249-255`), computes gas spent (`:262-263`) and shows a receipt
     with an Etherscan link (`:611-643`).
  5. **Read-back.** `PortfolioAnalyticsCard` validates the address, reads
-    `nextApplicationId` (`:48`), then up to 25 `applications(id)` rows (`:54`) and
-    aggregates them through `summarizeApplications`
-    (`PortfolioAnalyticsCard.tsx:22-77`, `mortgage.ts:244-258`). The card states that TVL
-    is a sum of approved HKD figures and no funds are escrowed
-    (`PortfolioAnalyticsCard.tsx:148`).
+    `nextApplicationId` and then requests up to 25 `applications(id)` rows in one
+    Multicall3 `aggregate3` call (with a sequential fallback if Multicall3 is unavailable).
+    Rows are decoded with `decodeFunctionResult`, normalised by `toSafeNumber`, and
+    aggregated through `summarizeApplications` (`mortgage.ts:244-258`). The card states
+    that TVL is a sum of approved HKD figures and no funds are escrowed.
 
-**Honest LTV wording:** the 70% figure is a demo reference threshold, not an HKMA rule
-claim and not an on-chain constraint. Any older "cap" phrasing in UI copy should be read
-as shorthand for this reference threshold. See `docs/REGULATORY.md` section 8.
+**Honest LTV wording:** the 70% figure matches the HKMA headline limit standardised on
+16 Oct 2024, but is used here only as a demo reference threshold. The drawer does not
+implement the full HKMA framework (DSR limit, tenor, valuation source, occupancy, MIP
+exceptions and stress testing), and the value is not an on-chain constraint. Any older
+"cap" phrasing in UI copy should be read as shorthand for this reference threshold. See
+`docs/REGULATORY.md` section 8.
 
 ---
 
@@ -170,7 +173,7 @@ regenerated `src/lib/contract.ts`, not an in-place upgrade.
 | --- | --- | --- |
 | `Application` uses ~11 storage slots: `id` (slot 0), `applicant`+`region` (slot 1), six uint256 value fields (slots 2–7), `status` (slot 8), two timestamps (slots 9–10) | `SpatialMortgage.sol:35-48` | Reorder/pack small fields: `applicant` (20 bytes) + `region` (uint8) + `status` (uint8) can share one slot; `uint64` timestamps and bounded `uint128` HKD amounts allow further compaction. Target ~6–7 slots. Note this changes storage layout and the public getter ABI, so it requires a new deployment and regenerated bindings. |
 | Every submission writes most of those slots and pushes to an unbounded array | `SpatialMortgage.sol:114-129` | Packing reduces SSTOREs; bound or paginate the per-user array. |
-| Portfolio screen performs up to 25 sequential `eth_call`s (`MAX_ROWS = 25n`) | `PortfolioAnalyticsCard.tsx:9`, loop at `:34-47`, call at `:35` | Replace with a single `multicall3` aggregate or one contract view `getApplications(from, to)`; one round trip instead of 25, and no per-call JSON-RPC latency. |
+| Portfolio screen can fan out to 25 `eth_call`s | `PortfolioAnalyticsCard.tsx` | **Mitigated:** one Multicall3 `aggregate3` request replaces 25 sequential calls, with a sequential fallback for chains without Multicall3. Next step is a contract view `getApplications(from, to)` or event indexer to remove the dependency on a third-party helper. |
 | No index of historical applications; reads start from id 1 every load | `PortfolioAnalyticsCard.tsx:30-35` | Index events with a subgraph (or an off-chain indexer keyed by `ApplicationSubmitted`, `ApplicationApproved`, `ApplicationRejected`, `ApplicationCancelled` at `SpatialMortgage.sol:56-74`) and query paginated entities. |
 | Future batch inputs copied into memory unnecessarily | proposed batch readers | Use `calldata` for external read-only array/bytes parameters; use `memory` only when mutating. Return arrays from `view` functions must be `memory`. |
 | Events omit key decision data | `SpatialMortgage.sol:56-74` | Emit the full valuation/down-payment/income/tenor snapshot plus actor and machine-readable reason code (or a hash of the off-chain record for PDPO reasons). Index the fields used for filtering. Adding fields changes the ABI and requires regenerating bindings. |
@@ -182,7 +185,52 @@ region, applicant and requested loan (`SpatialMortgage.sol:56-74`). A subgraph m
 these events into `Application`, `Applicant` and `Decision` entities would let the UI
 query approval rate, average LTV and portfolio totals without scanning storage. The
 fixture is small today (25 rows), so this is future work, not a current need; it becomes
-necessary when the scan loop at `PortfolioAnalyticsCard.tsx:34-47` hits RPC rate limits.
+necessary when portfolio reads hit RPC rate limits.
+
+### 5.4 L2 / redeployment migration checklist
+
+V1 ABI and bytecode are frozen so the current Sepolia address keeps working
+(`docs/CONTRACT_NOTES.md`). An L2 move is a **new deployment**, not an in-place upgrade.
+
+| # | Gate | Action | Acceptance evidence |
+| --- | --- | --- | --- |
+| 1 | Freeze source | Record the V1 address, solc version, ABI/bytecode hash and owner key at cutover | `npm run verify:contract` log; signed note of old address |
+| 2 | Choose chain | Verify rollup type, challenge/proof window, sequencer policy, blob/calldata pricing and RPC reliability | Dated chain-parameter note; **verify current network values** |
+| 3 | Deploy | Compile with solc 0.8.26 `--optimize`, deploy `SpatialMortgage.sol` unchanged to the new chain | New address; `verify:contract` on regenerated bindings |
+| 4 | Bind frontend | Update `src/lib/contract.ts`, chain constant and any `VITE_SPATIAL_MORTGAGE_ADDRESS` config; keep `normalizeChainId` handling for hex/decimal IDs | Clean `npx tsc -b`; no stale Sepolia address in config |
+| 5 | Replay UAT | Connect wallet, switch/add chain, submit, confirm receipt, open portfolio, switch regions, open drawer | Smoke-test log and screenshots for each route |
+| 6 | Reindex | Replay `ApplicationSubmitted`, `ApplicationApproved`, `ApplicationRejected` and `ApplicationCancelled` from the new address | Indexer/subgraph row count matches contract `nextApplicationId` |
+| 7 | Cutover | Point docs and demos at the new address; keep the old address read-only for audit continuity | Updated docs; old address retained in `docs/CONTRACT_NOTES.md` |
+
+### 5.5 Gas benchmark method and current baseline
+
+No Sepolia receipt benchmark was captured in this revision, so the figures below are a
+**static benchmark proxy** plus a measurement protocol — not measured `gasUsed` values.
+
+| Operation | Evidence | Static proxy / target | Notes |
+| --- | --- | --- | --- |
+| Deployment | 3,109-byte creation bytecode in `src/lib/contract.ts` | ≥ **642,800 gas** data floor (21,000 intrinsic + 200 × 3,109) plus constructor execution | Record actual `receipt.gasUsed` from `/deploy` for the real number |
+| `submitApplication` | `Application` has ~11 storage slots (`SpatialMortgage.sol:35-48`) plus array/per-user list writes and an event | ~11 zero→nonzero SSTOREs ≈ **220,000 gas** plus bookkeeping; target < **400,000** | Estimate only; fresh slots are the dominant cost |
+| `approveApplication` / `rejectApplication` | status, approved amount and event (`:138-163`) | 1–2 SSTOREs plus event; target < **100,000** | Estimate only; no external calls |
+| Portfolio read | 25 rows via Multicall3 `aggregate3` | **1 RPC round trip** instead of 25 | `eth_call` is not charged on-chain gas, but fan-out causes provider latency/rate limits |
+| L2 migration | same calldata, different data-availability market | target: lower L1 data fee via blobs where supported | Verify current blob and rollup parameters before quoting a number |
+
+To turn the proxy into a measured benchmark, record for each transaction: network and
+block number, `receipt.gasUsed`, `receipt.effectiveGasPrice`, calldata byte length, and
+whether the transaction was base or +100/+200 bps stress. `MortgageDrawer.tsx` already
+parses gas and the Etherscan link from the receipt, so the UI is the natural collection
+point for a benchmark table in a future iteration.
+
+### 5.6 Recent challenges and measured outcomes
+
+| Challenge | Change made | Outcome |
+| --- | --- | --- |
+| Portfolio page made up to 25 sequential RPC calls | Multicall3 `aggregate3` with sequential fallback and `toSafeNumber` normalisation | 25 round trips → 1 on supported chains; malformed on-chain numbers no longer poison metrics |
+| Hex/decimal chain IDs and stale wallet sessions caused confusing reconnects | `normalizeChainId` plus `refreshSession` on `eth_accounts`, `accountsChanged` and `chainChanged` | Reconnect and network-switch states are consistent; 5 new wallet utility tests pass |
+| MetaMask rejection was indistinguishable from a failed network switch | `isUserRejection` / `isChainNotRecognizedError` in `src/lib/wallet.ts` | Different, actionable error messages through `ErrorBanner` |
+| Submitted transaction could hang in "pending" | `waitWithTimeout` (120s) and tx hash retained in errors | The drawer always resolves to a receipt or a diagnosable error |
+| HK$ price strings were coerced with `Number('18,980')` | `parseMarketPrice` and `parseWholeNumber` | Valuation, LTV and risk figures use real numeric prices |
+| Analytics baseline could overstate model quality | Time-ordered 8/4 holdout with naive and linear metrics | Naive beats linear on every metric; docs report this honestly instead of claiming ML gains |
 
 ---
 
@@ -210,17 +258,17 @@ multisig ownership with rotation, complete events, paginated reads and a real au
 
 ## 7. Test strategy and coverage
 
-**What exists.** `npm test` (`package.json:30`) runs the Node built-in test runner over
-`tests/*.test.mjs` — **10 tests, all passing**:
+**What exists.** `npm test` (`package.json:31`) runs the Node built-in test runner over
+`tests/*.test.mjs` — **18 tests, all passing**:
 
-- `tests/contract.test.mjs:32` — bundled ABI function/event surface matches
-  `SpatialMortgage.sol`.
-- `tests/contract.test.mjs:57` — every Solidity function and event selector is present in
-  the bundled bytecode.
-- `tests/contract.test.mjs:66` — `REGION_TO_ENUM` order matches the Solidity `Region` enum.
-- `tests/mortgage.test.mjs:15,39,49,59,68,78,88` — repayment guards, amortisation
-  identities, LTV/health factor, schedule limits, rate shocks, risk bands and portfolio
-  aggregation, including the extreme-tenor/rate and effective-loan cases.
+- `tests/contract.test.mjs` (6) — ABI function/event surface, bytecode shape, V1 demo
+  guardrails, frozen selector table, frontend enum-order mapping, and
+  `validateDeployedContractAddress` format/chain/code checks.
+- `tests/mortgage.test.mjs` (7) — repayment guards, amortisation identities, LTV/health
+  factor, schedule limits, rate shocks, risk bands and portfolio aggregation, including
+  extreme-tenor/rate and effective-loan cases.
+- `tests/wallet.test.mjs` (5) — `normalizeChainId`, wallet rejection and chain-not-recognised
+  detection, and safe whole-number/market-price parsing.
 
 **Exact binding verification.** `npm run verify:contract` (`scripts/verify-contract.mjs`)
 recompiles `contracts/SpatialMortgage.sol` with solc 0.8.26 `--optimize` and fails if the
@@ -242,9 +290,9 @@ access control, revert reasons, status transitions and event emission in
 test and no browser/E2E test of the wallet flow.
 
 **Recommended additions:** Solidity unit tests for each state transition and revert case;
-a deployed-contract smoke test with a throwaway wallet; UI tests for region → drawer sync;
-and a snapshot test of the disclosure wording so "reference threshold" cannot regress
-into a false HKMA claim.
+a deployed-contract smoke test with a throwaway wallet; UI tests for region → drawer sync
+and Multicall3 fallback; and a snapshot test of the disclosure wording so "reference
+threshold" cannot regress into a false HKMA claim.
 
 ---
 
@@ -258,18 +306,27 @@ data, no fitted parameters, no validation set and no feedback loop. `RiskAnalyti
 labels it rule-based and not a credit decision; `docs/REGULATORY.md` says the same. There
 is no claim of a predictive default model anywhere in the shipped app.
 
-**What an A-grade analytics track would require** (all future work, none implemented):
+**Analytics artifact now shipped.** `npm run analytics` (`scripts/analytics.mjs`) reports
+EDA (mean/min/max/σ/CV/average absolute MoM change), an 8/4 time-ordered naive-vs-linear
+holdout with MAE/RMSE/MAPE, affordability stress, and rule-risk validation across nine
+region × scenario rows. The result is honest: the naive last-value baseline beats linear
+regression on every holdout metric; rule score vs DSR has Spearman 0.935, and the fixed
+sigmoid calibration gives Brier 0.0397 as a **self-consistency check only**. See
+`docs/ANALYTICS_ML.md` for the reproduced tables.
+
+**What an A-grade analytics track would still require:**
 
 | Stage | Work needed |
 | --- | --- |
 | Dataset | Historical Hong Kong mortgage applications with outcomes (default/repayment), verified valuations, borrower income and obligations, rate history and property-class metadata. Sources would need legal/PDPO clearance and de-identification; the current `regionData.ts:53-138` figures are fictional and unusable for training. |
 | Features | LTV, DSR, health factor, tenor, rate, property class, occupancy, borrower obligation count, valuation source and freshness, macro/rate-shock variables. Feature definitions must be versioned and reproducible. |
-| Split | Time-based train/validation/test split (not random) to avoid look-ahead leakage; out-of-time holdout for final reporting. |
-| Metrics | Discrimination (AUC/KS), calibration (calibration curve / Brier score), stability by segment, and a documented decision threshold tied to business and regulatory constraints — not just accuracy. |
+| Split | Initial 8-month train / 4-month test time-ordered split is implemented; full train/validation/test with an out-of-time holdout and multiple folds is still needed. |
+| Metrics | MAE/RMSE/MAPE and rule self-consistency (Spearman, Brier) are implemented. Discrimination (AUC/KS), predictive calibration with real outcomes, stability by segment, and a documented decision threshold remain future work. |
 | Fairness | Test for disparate impact across protected or proxy attributes; document mitigation and human override. Bank/fintech lending decisions engage PDPO and fair-treatment duties; `docs/REGULATORY.md` sections 6–7 apply. |
 | Backtest | Replay the score against the holdout period, compare with the existing rule-based bands, measure approval-rate and loss implications under +100/+200 bps shocks. |
 | Drift | Monitor feature and score distributions (e.g. PSI), valuation-source freshness and approval-rate drift; define retraining triggers and an audit log. |
 | Decision integration | Human-in-the-loop review, adverse-action reason codes, model card, version pinning, rollback path and explicit statement that the model does not make the lending decision. Any on-chain use of a score should store a hash/reference, not raw personal data. |
 
 Until that work exists, the correct viva answer is: "our risk score is a transparent,
-deterministic rule-based indicator and we do not claim ML or predictive accuracy."
+deterministic rule-based indicator; our analytics script validates it against a naive
+baseline and stress scenarios, and we do not claim trained ML or predictive accuracy."

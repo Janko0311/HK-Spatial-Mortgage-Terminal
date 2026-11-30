@@ -26,7 +26,8 @@ figure, small or arbitrarily large, which is the intended demo behaviour. The V1
 validation at `:106-109` checks only `downPaymentPercent <= 100`, positive income,
 positive tenor and positive requested loan.
 
-The 70% figure shown in the UI is a **demo reference threshold**, not an HKMA rule claim
+The 70% figure shown in the UI matches the HKMA headline limit standardised on
+16 Oct 2024, but is a **demo reference threshold**, not a full HKMA policy implementation
 and not an on-chain constraint. Any older "cap" wording in the drawer should be read as
 this reference threshold only (see `docs/REGULATORY.md` section 8).
 
@@ -106,7 +107,7 @@ signature unchanged. These are **display-only conveniences**, not implemented pr
   displayed LTV matches the receipt; it is not oracle-attested in V1.
 - **Reference LTV warning:** the drawer computes loan / estimated value and warns when
   the implied LTV exceeds the **70% demo reference threshold**, without changing the
-  contract's validation rules. This is not an HKMA rule claim.
+  contract's validation rules. This is not a full HKMA policy implementation.
 - **Preview labels only:** "V2 preview", "Simulated RWA oracle", "Mock Title Deed NFT"
   and collateral-pledged wording in the UI are narrative labels. No NFT is minted,
   transferred or locked, and no V2 contract exists.

@@ -127,9 +127,9 @@ From `PLAN.md`:
 - The V2 collateralised contract is roadmap-only and not implemented; V1 ABI and bytecode remain frozen.
 - Market figures are seeded demo data in `regionData.ts`; portfolio metrics are read live from the deployed V1 registry when configured, but there is no external price feed.
 - The dashboard map uses procedural polygons/towers, not GIS-accurate boundaries; the `/spatial` page uses a Blender-exported GLB with named region roots, also not a survey-accurate geospatial model (see `docs/REGION_DATA.md`).
-- The 70% LTV figure is a **demo reference threshold**, not a claimed HKMA cap and not enforced on chain (`docs/REGULATORY.md`).
+- The 70% LTV figure matches the HKMA headline limit standardised on 16 Oct 2024, but is used here only as a **demo reference threshold** and is not enforced on chain (`docs/REGULATORY.md`).
 - No Solidity runtime test framework (Hardhat/Foundry) is installed; Node tests cover pure mortgage math and static contract/ABI guardrails, and `npm run verify:contract` guards against binding drift (`DESIGN.md` section 7).
-- Analytics/ML artifact is deterministic and demo-only (`docs/ANALYTICS_ML.md`); no robust predictive claim.
+- Analytics/ML artifact is deterministic and demo-only, with a naive-vs-linear holdout and rule-risk validation (`docs/ANALYTICS_ML.md`); no robust predictive claim.
 - Some placeholder files under `src/` are intentionally empty and unused.
 - A Vite chunk-size warning from Three.js is expected during build and does not block rendering.
 
