@@ -3,6 +3,10 @@
 Date: 2026-11-20
 Scope: **white screen only**. No new features, no dependency changes, no contract/workflow work.
 
+> Historical debug snapshot. The current deployable contract is `SpatialMortgageV2.sol`;
+> references below to `SpatialMortgage.sol` describe the project state at the time of the
+> white-screen incident and are retained for audit continuity.
+
 ## 1. Symptom
 
 Opening the app showed a blank white screen at `/`.

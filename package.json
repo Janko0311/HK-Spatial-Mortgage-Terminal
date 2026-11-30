@@ -29,6 +29,7 @@
     "typecheck": "tsc -b",
     "build": "vite build",
     "test": "node --test tests/*.test.mjs",
+    "generate:bindings": "node scripts/generate-bindings.mjs",
     "verify:contract": "node scripts/verify-contract.mjs",
     "analytics": "node scripts/analytics.mjs"
   }

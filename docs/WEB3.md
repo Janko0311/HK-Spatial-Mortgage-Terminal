@@ -1,88 +1,62 @@
 # WEB3.md
 
-## Network Target
+## Network target
+
 - Ethereum Sepolia Testnet
-- Chain ID (decimal): `11155111`
-- Chain ID (hex): `0xaa36a7`
-- `isConnected` in `Web3Context` is true only when an address is present **and** the
-  observed chain ID equals `0xaa36a7` (`src/context/Web3Context.tsx:220`). A connected
-  wallet on another network is deliberately treated as disconnected.
+- Chain ID decimal `11155111`, hex `0xaa36a7`
+- `isConnected` in `Web3Context` is true only when an address is present **and** the observed chain ID is Sepolia. A connected wallet on another network is treated as disconnected.
 
-## Wallet Connection Flow
-1. Check if `window.ethereum` exists
-2. Create `BrowserProvider` from `ethers` v6
-3. Request accounts (`eth_requestAccounts`)
-4. Check current chain (`eth_chainId`) and switch to Sepolia if necessary
-   (`wallet_switchEthereumChain`; on code `4902`, `wallet_addEthereumChain`)
-5. Read signer address, chain ID and ETH balance (`readWalletState`,
-   `Web3Context.tsx:43-52`)
-6. Update UI state and expose `provider` / `signer` to consumers
+## Wallet connection flow
 
-## Session and network lifecycle
-The following is the Web3 layer's specified session contract; check the current
-`src/context/Web3Context.tsx` when auditing a particular build.
+1. Detect `window.ethereum`.
+2. Create `BrowserProvider` from `ethers` v6.
+3. Request accounts (`eth_requestAccounts`).
+4. Check `eth_chainId`, switch with `wallet_switchEthereumChain`; on code `4902`, add Sepolia with `wallet_addEthereumChain`.
+5. Read address, chain ID and ETH balance.
+6. Expose `provider`/`signer` to consumers and surface errors through `ErrorBanner` or inline alerts.
 
-- **Reconnect on load:** the Web3 layer re-attaches to accounts the user has already
-  authorised (silent `eth_accounts` reconnect) so a page refresh restores the connected
-  state without a second signature prompt. If the wallet is not authorised yet, the user
-  still clicks `Connect Wallet`.
-- **Continuous Sepolia enforcement:** `chainChanged` re-runs the Sepolia check (and the
-  switch/add flow where the wallet permits) rather than merely refreshing displayed
-  values; `accountsChanged` refreshes address and balance. Handlers are registered and
-   removed in `Web3Context.tsx:185-191`, and `isConnected` requires the Sepolia chain ID
-   (`:220`). Until the chain is back on Sepolia, protected actions stay disabled and
-  the wrong-network banner remains.
-- **Wrong-network handling:** switching away from Sepolia invalidates `isConnected`, so
-  `Apply Mortgage (借錢)` is disabled and the UI shows the protected state. Rejecting the
-  switch keeps that protected state rather than silently allowing a transaction on the
-  wrong chain.
-- **Reconnect after rejection or account change:** clearing accounts nulls address and
-  balance; the user can reconnect from the connect button in the top bar or the drawer.
+Silent restore uses `eth_accounts`; `chainChanged` and `accountsChanged` re-run the check/refresh path. Wrong-network rejection keeps protected actions disabled.
 
-## Required Error Cases
+## Required error cases
+
 - MetaMask not installed
 - User rejects account connection (`4001`)
 - User rejects network switch
 - Unsupported network remains active
-- Provider unavailable / signer unavailable
+- Provider/signer unavailable
 - Balance read failure
-- Configured contract address invalid, on the wrong chain, or with no bytecode
+- Configured address invalid, wrong chain, no bytecode, or runtime code hash does not match the bundled V2 artifact
+- V2 revert reasons (stale oracle, LTV/DSR cap, insufficient collateral, wrong status, paused, not owner/oracle/applicant)
 
-All of these surface through the shared `ErrorBanner` or inline drawer messages; none
-are silently logged to the console.
+## Contract flow
 
-## Contract Flow
-- `/deploy` uses `ContractFactory` with bundled bytecode; MetaMask signs, no private key in repo
-- Deployed address is stored in `localStorage` (`aura.spatialMortgage.address`); `VITE_SPATIAL_MORTGAGE_ADDRESS` is the fallback
-- **Address/code/chain validation:** `validateDeployedContractAddress(provider, address)`
-  (`src/lib/contract.ts:356-385`) checks the `0x` + 40-hex address pattern, verifies the
-  provider is on chain `11155111`, and calls `getCode(address)` to confirm bytecode exists;
-  otherwise it returns a user-facing reason. A wrong-network or empty-code address must
-  not be treated as a ready contract.
-- `Web3Context` exposes `provider` and `signer` for contract calls
-- The mortgage drawer's `handleSubmit` calls
-  `submitApplication(region, propertyValue, downPaymentPercent, monthlyIncome, tenorYears, requestedLoan)`
-  and waits for the receipt (`MortgageDrawer.tsx`, `handleSubmit`)
-- Application IDs are read from the `ApplicationSubmitted` event in the receipt (same
-  function); gas spent and an Etherscan link are shown in the receipt
-- `PortfolioAnalyticsCard` reads up to 25 application rows from the registry via one
-  Multicall3 `aggregate3` call, with a sequential fallback, when a provider and configured
-  address are available (`PortfolioAnalyticsCard.tsx`)
+- `/deploy` uses `ContractFactory(SPATIAL_MORTGAGE_ABI, SPATIAL_MORTGAGE_BYTECODE, signer)`. MetaMask signs; no private key in the repo.
+- Deployed address is stored at `aura.spatialMortgage.address`; `VITE_SPATIAL_MORTGAGE_ADDRESS` is the fallback.
+- `validateDeployedContractAddress(provider, address)` checks address syntax, Sepolia chain ID, non-empty code and (for a configured address) that `eth_getCode` matches the bundled V2 runtime identity. A wrong-network, empty-code or wrong-contract address is not "ready".
+- `Web3Context` exposes `provider` and `signer`.
+- `MortgageDrawer.handleSubmit` calls:
+  - `submitApplication(region, areaSqFt, downPaymentPercent, monthlyIncomeHKD, tenorYears, requestedLoanHKD)`
+  - `depositCollateral()` payable
+  - `borrow(appId)`
+  - `repayETH(loanId)` payable
+- App IDs and loan IDs are read from enriched events; gas, Etherscan link, valuation, LTV/DSR and risk are shown in the receipt.
+- Owner console on `/deploy` calls `approveApplication`, `rejectApplication`, `setOracle`, `setRiskParameters`, `setPaused`, `transferOwnership`/`acceptOwnership` and `liquidate`.
+- `PortfolioAnalyticsCard` reads paginated `getApplications(from,to)` rows via one Multicall3 `aggregate3` call, with a sequential fallback.
+
+## ethers v6 reminders
+
+Use:
+
+```ts
+new ethers.BrowserProvider(window.ethereum)
+await provider.getSigner()
+await provider.getBalance(address)
+ethers.formatEther(balance)
+new ethers.Contract(address, SPATIAL_MORTGAGE_ABI, signer)
+```
+
+Do not use v5 syntax (`ethers.providers.Web3Provider`, `ethers.utils.*`).
 
 ## LTV wording
-The 70% LTV value in the drawer matches the HKMA headline limit standardised on
-16 Oct 2024, but is used only as a **demo reference threshold** for a warning and
-risk banding. It is not a full HKMA policy implementation and is not enforced by V1. The
-contract records the loan figure verbatim; the displayed LTV is derived from the simulated
-appraisal in the drawer. See `docs/REGULATORY.md` section 8 and `docs/CONTRACT_NOTES.md`.
 
-## ethers v6 Reminder
-Use:
-- `new ethers.BrowserProvider(window.ethereum)`
-- `await provider.getSigner()`
-- `await provider.getBalance(address)`
-- `ethers.formatEther(balance)`
-
-Do NOT use v5 syntax:
-- `ethers.providers.Web3Provider`
-- `ethers.utils.formatEther`
+The 70% LTV and 50% DSR values in V2 are **demo policy parameters**, not a full HKMA policy engine. They are enforced on chain for this teaching simulation, but the real limit depends on property class, occupancy, obligations, valuation source and effective dates. See `docs/REGULATORY.md` section 8.

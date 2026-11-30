@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, RefreshCw } from 'lucide-react'
-import { Contract } from 'ethers'
+import { Contract, formatEther } from 'ethers'
 import { useWeb3 } from '../../context/Web3Context'
 import {
   readStoredContractAddress,
@@ -10,17 +10,36 @@ import {
 import { summarizeApplications, type ApplicationRecord, type PortfolioMetrics } from '../../lib/mortgage'
 
 const CURRENCY = new Intl.NumberFormat('en-HK', { maximumFractionDigits: 0 })
-const MAX_ROWS = 25n
+const MAX_ROWS = 50n
 const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11'
 const MULTICALL3_ABI = [
   'function aggregate3((address target, bool allowFailure, bytes callData)[] calls) view returns ((bool success, bytes returnData)[] returnData)',
 ]
 
+const STATUS_NAMES = [
+  'Pending',
+  'Approved',
+  'Rejected',
+  'Cancelled',
+  'Active',
+  'Repaid',
+  'Liquidated',
+] as const
+
 type ApplicationRow = {
   propertyValueHKD: bigint
   requestedLoanHKD: bigint
   approvedLoanHKD: bigint
+  ltvBps: bigint
   status: bigint
+}
+
+type PortfolioTotals = {
+  totalApplications: bigint
+  requestedHKD: bigint
+  approvedHKD: bigint
+  debtHKD: bigint
+  lockedCollateralWei: bigint
 }
 
 const toSafeNumber = (value: bigint) =>
@@ -29,6 +48,7 @@ const toSafeNumber = (value: bigint) =>
 export function PortfolioAnalyticsCard() {
   const { provider, isConnected } = useWeb3()
   const [metrics, setMetrics] = useState<PortfolioMetrics | null>(null)
+  const [totals, setTotals] = useState<PortfolioTotals | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const activeLoadRef = useRef(0)
@@ -39,6 +59,7 @@ export function PortfolioAnalyticsCard() {
     if (!provider || !contractAddress) {
       if (loadId === activeLoadRef.current) {
         setMetrics(null)
+        setTotals(null)
         setError(null)
         setLoading(false)
       }
@@ -54,72 +75,87 @@ export function PortfolioAnalyticsCard() {
         if (loadId === activeLoadRef.current) {
           setError(validation.reason ?? 'Contract address validation failed.')
           setMetrics(null)
+          setTotals(null)
         }
         return
       }
 
       const contract = new Contract(contractAddress, SPATIAL_MORTGAGE_ABI, provider)
       const nextId = (await contract.nextApplicationId()) as bigint
-      if (loadId !== activeLoadRef.current) return
-      const lastId = nextId < MAX_ROWS + 1n ? nextId : MAX_ROWS + 1n
-      const ids: bigint[] = []
-      for (let id = 1n; id < lastId; id += 1n) ids.push(id)
+      const lastId = nextId - 1n
+      let rows: ApplicationRow[] = []
 
-      const calls = ids.map((id) => ({
-        target: contractAddress,
-        allowFailure: false,
-        callData: contract.interface.encodeFunctionData('applications', [id]),
-      }))
+      if (lastId > 0n) {
+        const fromId = 1n
+        const toId = lastId < MAX_ROWS ? lastId : MAX_ROWS
+        const calls = [
+          {
+            target: contractAddress,
+            allowFailure: false,
+            callData: contract.interface.encodeFunctionData('getApplications', [fromId, toId]),
+          },
+        ]
 
-      let rows: ApplicationRow[]
-      try {
-        const multicall = new Contract(MULTICALL3_ADDRESS, MULTICALL3_ABI, provider)
-        const results = (await multicall.aggregate3(calls)) as Array<{
-          success: boolean
-          returnData: string
-        }>
-        rows = results.map((result) => {
-          if (!result.success) throw new Error('Multicall read failed')
-          const decoded = contract.interface.decodeFunctionResult('applications', result.returnData)
-          return {
-            propertyValueHKD: BigInt(decoded.propertyValueHKD),
-            requestedLoanHKD: BigInt(decoded.requestedLoanHKD),
-            approvedLoanHKD: BigInt(decoded.approvedLoanHKD),
-            status: BigInt(decoded.status),
-          }
-        })
-      } catch {
-        rows = []
-        for (const id of ids) {
-          const app = await contract.applications(id)
-          rows.push({
-            propertyValueHKD: BigInt(app.propertyValueHKD),
-            requestedLoanHKD: BigInt(app.requestedLoanHKD),
-            approvedLoanHKD: BigInt(app.approvedLoanHKD),
-            status: BigInt(app.status),
-          })
+        try {
+          const multicall = new Contract(MULTICALL3_ADDRESS, MULTICALL3_ABI, provider)
+          const results = (await multicall.aggregate3(calls)) as Array<{
+            success: boolean
+            returnData: string
+          }>
+          if (!results[0]?.success) throw new Error('Multicall read failed')
+          const decoded = contract.interface.decodeFunctionResult(
+            'getApplications',
+            results[0].returnData,
+          )
+          rows = (decoded[0] as ApplicationRow[]).map((row) => ({
+            propertyValueHKD: BigInt(row.propertyValueHKD),
+            requestedLoanHKD: BigInt(row.requestedLoanHKD),
+            approvedLoanHKD: BigInt(row.approvedLoanHKD),
+            ltvBps: BigInt(row.ltvBps),
+            status: BigInt(row.status),
+          }))
+        } catch {
+          const decoded = (await contract.getApplications(fromId, toId)) as ApplicationRow[]
+          rows = decoded.map((row) => ({
+            propertyValueHKD: BigInt(row.propertyValueHKD),
+            requestedLoanHKD: BigInt(row.requestedLoanHKD),
+            approvedLoanHKD: BigInt(row.approvedLoanHKD),
+            ltvBps: BigInt(row.ltvBps),
+            status: BigInt(row.status),
+          }))
         }
       }
 
+      const summary = (await contract.portfolioTotals()) as unknown as {
+        totalApplications: bigint
+        requestedHKD: bigint
+        approvedHKD: bigint
+        debtHKD: bigint
+        lockedCollateralWei: bigint
+      }
+
       if (loadId !== activeLoadRef.current) return
-      const records: ApplicationRecord[] = rows.map((row) => {
-        const propertyValue = row.propertyValueHKD
-        const requested = row.requestedLoanHKD
-        const statusNumber = Number(row.status)
-        return {
-          requestedHKD: toSafeNumber(requested),
-          approvedHKD: toSafeNumber(row.approvedLoanHKD),
-          ltvPercent:
-            propertyValue > 0n ? Number((requested * 10000n) / propertyValue) / 100 : 0,
-          status: ['Pending', 'Approved', 'Rejected', 'Cancelled'][statusNumber] ?? 'Pending',
-        }
-      })
+
+      const records: ApplicationRecord[] = rows.map((row) => ({
+        requestedHKD: toSafeNumber(row.requestedLoanHKD),
+        approvedHKD: toSafeNumber(row.approvedLoanHKD),
+        ltvPercent: Number(row.ltvBps) / 100,
+        status: STATUS_NAMES[Number(row.status)] ?? 'Pending',
+      }))
       setMetrics(summarizeApplications(records))
+      setTotals({
+        totalApplications: summary.totalApplications,
+        requestedHKD: summary.requestedHKD,
+        approvedHKD: summary.approvedHKD,
+        debtHKD: summary.debtHKD,
+        lockedCollateralWei: summary.lockedCollateralWei,
+      })
     } catch (error: unknown) {
       if (loadId !== activeLoadRef.current) return
       const detail = error instanceof Error ? error.message : 'Unknown error.'
       setError(`Unable to read application data from the configured contract. ${detail}`)
       setMetrics(null)
+      setTotals(null)
     } finally {
       if (loadId === activeLoadRef.current) setLoading(false)
     }
@@ -160,8 +196,7 @@ export function PortfolioAnalyticsCard() {
 
       {!metrics && !error && (
         <p className="mt-4 rounded-2xl border border-white/8 bg-white/5 px-4 py-3 text-sm text-slate-400">
-          Deploy the contract on Sepolia (or set VITE_SPATIAL_MORTGAGE_ADDRESS) to load
-          live portfolio metrics.
+          Deploy V2 on Sepolia (or set VITE_SPATIAL_MORTGAGE_ADDRESS) to load live portfolio metrics.
         </p>
       )}
 
@@ -190,11 +225,23 @@ export function PortfolioAnalyticsCard() {
                 {metrics.approvalRatePercent.toFixed(1)}%
               </div>
             </div>
+            <div className="rounded-2xl border border-white/8 bg-white/5 p-4">
+              <div className="text-xs text-slate-400">Active debt (internal HKD)</div>
+              <div className="mono mt-2 text-xl text-white">
+                HK${CURRENCY.format(totals ? toSafeNumber(totals.debtHKD) : 0)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-white/8 bg-white/5 p-4">
+              <div className="text-xs text-slate-400">ETH collateral locked</div>
+              <div className="mono mt-2 text-xl text-white">
+                {totals ? Number(formatEther(totals.lockedCollateralWei)).toFixed(4) : '0.0000'} ETH
+              </div>
+            </div>
           </div>
           <p className="mt-4 text-[11px] leading-5 text-slate-500">
-            Reads up to {Number(MAX_ROWS)} applications from the deployed V1 registry.
-            TVL is the sum of approved HKD figures — no funds are escrowed. V1 is a
-            centralized demo admin registry; approvals are not underwriting decisions.
+            Reads up to {Number(MAX_ROWS)} V2 applications via a bounded paginated call.
+            Approved TVL and active debt are internal HKD accounting; the locked ETH is
+            real Sepolia testnet collateral. Approval remains owner-controlled for the demo.
           </p>
         </>
       )}

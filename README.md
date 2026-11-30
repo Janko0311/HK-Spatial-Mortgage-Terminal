@@ -1,44 +1,56 @@
 # HK Spatial Mortgage Terminal
 
-A commercial-style frontend demo for exploring Hong Kong mortgage scenarios through a spatial (3D) dashboard. Users connect a MetaMask wallet on the Sepolia testnet, pick one of Hong Kong's three major regions, inspect demo market signals, and open a mortgage application drawer.
+A commercial-style Sepolia dApp for exploring Hong Kong mortgage scenarios through a spatial (3D) dashboard. Users connect MetaMask, pick one of three regions, inspect demo market signals, submit an underwritten application, deposit ETH collateral, draw a simulated HKD loan, repay in ETH, and observe liquidation mechanics.
 
-This is a **frontend-first UI prototype and testnet simulation**. It is not a production lending product: no real underwriting, KYC/AML, collateral enforcement, or fund transfer is performed. All market figures and loan outcomes are illustrative.
+**Teaching simulation, not a production lender.** Market prices and the HKD/ETH rate are seeded/owner-updated demo values, the HKD loan is an internal accounting balance (no fiat or stablecoin is transferred), and no KYC/AML or legal foreclosure exists. Sepolia ETH is real testnet value and is held by the contract as collateral.
 
 ## What the app does
 
-- **Landing page (`/`)** — product intro, wallet onboarding, feature overview, and entry into the dashboard.
-- **Dashboard (`/dashboard`)** — sidebar navigation, KPI cards, region selector, interactive procedural 3D Hong Kong view, market intelligence card, property trend chart, portfolio analytics, region risk snapshot, and mortgage action card.
-- **Spatial page (`/spatial`)** — dedicated holographic-map view backed by a real GLB (`public/models/hk_hologram_map.glb`); region selection from the top-bar search or by clicking the map stays in sync with `RegionInfoCard` and the mortgage drawer.
-- **Deploy console (`/deploy`)** — browser-only deployment of the V1 contract; MetaMask signs the transaction, no private key or secrets are stored in the repo.
-- **Wallet onboarding** — Connect Wallet via MetaMask; validates and switches to Sepolia automatically, with user-facing errors for missing wallet, rejected requests, and network problems.
-- **Region intelligence** — select Hong Kong Island, Kowloon, or New Territories from the region card, the top-bar search, or directly in the 3D scene; the market card, trend chart and risk snapshot update with demo average price, indicative LTV, and demand signal.
-- **Mortgage drawer** — free-input loan amount, optional down payment, saleable-area slider, tenor and income inputs, live repayment/DSR/LTV, rule-based risk analytics, rate-shock scenarios, and a signed Sepolia submission receipt when a contract is configured.
+- **Landing (`/`)** — product intro, wallet onboarding, feature overview.
+- **Dashboard (`/dashboard`)** — procedural 3D Hong Kong view, KPI/market/trend/risk cards, portfolio analytics, owner-independent mortgage drawer.
+- **Spatial (`/spatial`)** — GLB hologram map (`public/models/hk_hologram_map.glb`) with region selection synced to `RegionInfoCard` and the drawer.
+- **Deploy console (`/deploy`)** — browser-only deployment of `SpatialMortgageV2.sol`, plus an owner console for approvals, oracle updates, risk parameters, pause and liquidation.
+- **Wallet onboarding** — MetaMask detection, Sepolia switch/add, user-facing rejection and wrong-network states, silent reconnect from authorised accounts.
+- **Region intelligence** — seeded price/rate/demand data for Hong Kong Island, Kowloon and New Territories; preview LTV/DSR/health factor and +100/+200 bps stress before signing.
+- **V2 DeFi flow** — oracle-derived valuation from region price × saleable area; on-chain LTV/DSR caps; owner approval; ETH collateral deposit; simulated loan draw; interest accrual; ETH repayment; liquidation at a 120% collateralisation threshold.
+- **Receipts** — enriched events provide app ID, gas, valuation, risk score, loan ID and Etherscan link.
 
-Routes are `/`, `/dashboard`, `/spatial`, `/deploy`; unknown routes redirect to `/`. The sidebar also offers a `Mortgage` shortcut to `/dashboard?tab=mortgage`, which opens the drawer.
+Routes are `/`, `/dashboard`, `/spatial`, `/deploy`; unknown routes redirect to `/`. The sidebar `Mortgage` shortcut uses `/dashboard?tab=mortgage`.
 
 ## Quick start
 
-Requirements:
-- Node.js **20.19+** or **22.12+** (Vite 8 requirement)
-- npm
-- MetaMask browser extension (only needed to exercise the wallet flow)
+Requirements: Node.js **20.19+** or **22.12+**, npm, MetaMask with Sepolia test ETH.
 
 ```bash
 npm install
-npm run dev              # start the Vite dev server
-npm run typecheck        # strict type-check
-npm test                 # Node tests (mortgage math + contract static checks)
-npm run verify:contract  # recompile V1 and fail on ABI/bytecode drift
-npm run analytics        # deterministic demo EDA/baseline analytics artifact
-npm run build            # produce dist/
+npm run dev
+npm run typecheck
+npm test
+npm run verify:contract
+npm run analytics
+npm run build
 ```
 
-### Demo runbook
-1. `npm install && npm run dev`, open `http://localhost:5173`.
-2. **No-wallet path**: browse `/dashboard`, switch regions, open mortgage drawer, adjust inputs; calculations run locally.
-3. **Wallet path**: connect MetaMask on Sepolia; wrong-network prompts switch/rejection UI. Use `/deploy` to deploy V1 or set `VITE_SPATIAL_MORTGAGE_ADDRESS`.
-4. **On-chain submission**: submit application in drawer; receipt shows tx hash/block/app ID. V1 stores figures only - no funds/collateral/underwriting.
-5. **Report packaging**: include `README.md`, `DESIGN.md`, `docs/REGULATORY.md`, `docs/ANALYTICS_ML.md`, `docs/CONTRACT_NOTES.md`, test/verification output, and screenshots/GIF of key flows.
+After an intentional V2 contract change:
+
+```bash
+npm run generate:bindings
+npm test
+npm run verify:contract
+```
+
+## Demo runbook
+
+1. `npm run dev`, open `http://localhost:5173`, connect MetaMask on Sepolia.
+2. Open `/deploy` → **Deploy V2 to Sepolia** → confirm in MetaMask. The address is stored in `localStorage` under `aura.spatialMortgage.address`.
+3. In `/deploy`, use **Owner Console** to verify the oracle is fresh; update `HKD/ETH` and region prices if needed.
+4. On `/dashboard` or `/spatial`, open the drawer, select a region, enter loan/income/tenor/area/down payment, and submit. High LTV/DSR is rejected by the contract, not merely warned.
+5. Return to `/deploy` as the owner: **Approve** the pending application. The borrower then deposits the displayed required ETH collateral and clicks **Draw Simulated Loan**.
+6. Use **Repay ETH** in the drawer. If collateral value falls below 120% of debt, any wallet can call **Liquidate** from `/deploy`.
+7. Refresh `/dashboard` to recompute live portfolio metrics from paginated on-chain application rows.
+8. Capture screenshots, tx hashes, CI logs and `npm run analytics` output into `docs/FINAL_REPORT.md` evidence checklist.
+
+See `docs/DEMO_RUNBOOK.md` for the detailed, fail-safe sequence and viva script.
 
 ## Tech stack
 
@@ -46,101 +58,44 @@ npm run build            # produce dist/
 | --- | --- |
 | UI | React 19, TypeScript 7 |
 | Build/dev server | Vite 8 with `@vitejs/plugin-react` and `@tailwindcss/vite` |
-| Styling | Tailwind CSS 4, custom glass/aurora styles in `src/styles/globals.css` |
-| Routing | React Router 7 (`BrowserRouter` / `Routes`) |
+| Styling | Tailwind CSS 4, custom glass/aurora styles |
+| Routing | React Router 7 (`BrowserRouter`) |
 | 3D | React Three Fiber 9, `@react-three/drei`, `three`; GLB via `useGLTF` |
-| Animation / icons | Framer Motion, Lucide React |
 | Web3 | `ethers` v6 `BrowserProvider`, MetaMask `window.ethereum` |
-| Contract source | Solidity `^0.8.24`, `contracts/SpatialMortgage.sol` (V1 registry, Sepolia simulation) |
-| Tests | Node built-in test runner (`tests/mortgage.test.mjs`, `tests/contract.test.mjs`) + `npm run verify:contract` |
-
-## Project layout
-
-```text
-index.html                  Vite entry; mounts #root via /src/main.tsx
-vite.config.ts              React + Tailwind plugins
-constants.ts                Shared Sepolia constants and region IDs (re-exported via src/lib/constants.ts)
-contracts/
-  SpatialMortgage.sol       185-line testnet mortgage-application registry (simulation)
-public/models/
-  hk_hologram_map.glb       Blender-exported Hong Kong hologram map loaded on /spatial
-docs/                       Product, contract and regulatory notes (see below)
-tests/mortgage.test.mjs     7 pure-math unit tests
-tests/contract.test.mjs     3 offline ABI/bytecode/enum checks
-scripts/verify-contract.mjs solc 0.8.26 binding-drift guard
-src/
-  main.tsx                  React bootstrap: StrictMode -> Web3Provider -> App
-  app/
-    App.tsx                 BrowserRouter, global error banner, route table
-    pages/
-      LandingPage.tsx       Marketing/onboarding page
-      DashboardPage.tsx     Card-based product layout with procedural 3D map
-      SpatialPage.tsx       GLB hologram map + RegionInfoCard + drawer
-      DeployPage.tsx        Route wrapper for ContractDeployer
-  components/
-    dashboard/              KpiGrid, RegionControlCard, MarketIntelligenceCard,
-                            PropertyTrendChart, PortfolioAnalyticsCard,
-                            RegionRiskSnapshot, MortgageActionCard, RiskAnalyticsPanel
-    layout/                 Sidebar and DashboardTopBar (search + borrow trigger)
-    hud/                    Error banner
-    map/                    SpatialCanvas, HKLandmass, RegionMesh, HologramMap,
-                            RegionInfoCard, regionData.ts
-    mortgage/               MortgageDrawer
-    web3/                   ConnectWalletButton, BorrowButton, ContractDeployer
-  context/
-    Web3Context.tsx         MetaMask connect, Sepolia switching, account/chain events
-  lib/                      contract ABI/bytecode + validation, constants, mortgage math, formatting
-  styles/globals.css        Dark theme base and reusable glass/aurora classes
-DESIGN.md                   Architecture, retrospective, scalability and threat analysis
-```
-
-## Web3 behaviour
-
-- Network target: **Ethereum Sepolia** — chain ID `11155111` / `0xaa36a7`.
-- Connection flow: detect `window.ethereum` → request accounts → check chain → switch/add Sepolia if needed → read address, chain ID, and ETH balance with `ethers` v6.
-- **Reconnect on load (Web3 layer contract):** the Web3 layer re-attempts a silent reconnect from previously authorised accounts, so a refresh restores the connected state without a new signature prompt.
-- **Continuous Sepolia enforcement (Web3 layer contract):** `chainChanged` re-runs the network check (and re-switch where permitted) instead of merely re-reading state; `accountsChanged` refreshes address and balance. `isConnected` is true only when an address is present **and** the chain ID is Sepolia, so a wrong-network session keeps `Apply Mortgage (借錢)` disabled and shows a protected-state banner. Verify the wiring in `src/context/Web3Context.tsx` when auditing a specific build.
-- **Contract address validation:** before a configured address is trusted, `validateDeployedContractAddress` (`src/lib/contract.ts:356-385`) checks the address format, the Sepolia chain ID, and that `getCode` returns contract bytecode; wrong-network or empty-code addresses are rejected with a user-facing reason.
-- Submission calls `submitApplication(region, propertyValue, downPaymentPercent, monthlyIncome, tenorYears, requestedLoan)` and parses the application ID from the `ApplicationSubmitted` event in the receipt.
-- Errors are shown in the shared `ErrorBanner` or inline in the drawer rather than the browser console, for example: MetaMask missing, request rejected, wrong network, or network switch failure.
-
-See `docs/WEB3.md` for the full flow and `docs/UI_STATES.md` for the expected UI states.
+| Contract | `contracts/SpatialMortgageV2.sol`, solc `0.8.26 --optimize + viaIR` |
+| Tests | Node built-in runner: math, wallet, ABI/selector/oracle reference checks, binding drift guard |
 
 ## Smart contract
 
-`contracts/SpatialMortgage.sol` is a **testnet-only simulation** of a mortgage application registry. It stores applications (region, property value, down payment, income, tenor, requested/approved loan), tracks `Pending / Approved / Rejected / Cancelled` status, emits events, and exposes owner-only approve/reject plus applicant cancel. It performs no real lending logic: no funds are held, no underwriting is enforced, and `propertyValueHKD` is optional context. The drawer calls it when a deployed address is available and validated; otherwise the same calculations run in simulation-only mode.
+`contracts/SpatialMortgageV2.sol` is a collateralised application/vault simulation:
 
-`SpatialMortgageV2.sol` does **not** exist. Oracle valuation, title-NFT escrow, foreclosure and production controls are **roadmap ideas only, not implemented** and not wired into the UI. The V1 ABI and bytecode remain frozen so existing deployed addresses keep working. See `docs/CONTRACT_NOTES.md` and `DESIGN.md` before integrating anything.
+- `submitApplication(region, areaSqFt, downPaymentPercent, monthlyIncomeHKD, tenorYears, requestedLoanHKD)` derives property value from the owner-updated region price oracle; enforces area, loan, income, tenor, 70% LTV and 50% DSR caps.
+- `approveApplication(appId)` sets the approved amount to the validated requested loan and emits actor/valuation/risk data.
+- `depositCollateral()` accepts Sepolia ETH; `requiredCollateralWei(appId)` returns the amount needed for a drawn loan.
+- `borrow(appId)` locks collateral and opens an internal HKD debt balance; `repayETH(loanId)` reduces debt and unlocks collateral on full repayment.
+- `liquidate(loanId)` is callable when collateral value < 120% of debt; the liquidator repays the debt in ETH and receives the locked collateral.
+- Owner controls: two-step ownership transfer, separate oracle role, pause, bounded parameter updates, enriched events, paginated reads.
 
-## Roadmap
+`contracts/SpatialMortgage.sol` is the frozen V1 registry and is **not** deployed by the current frontend. Its historical scope and limitations are recorded in `docs/CONTRACT_NOTES.md`; V1 ABI/bytecode remain in git history for audit continuity.
 
-From `PLAN.md`:
+## Limitations
 
-1. **Phase 1 (complete)** — commercial HUD shell, landing/dashboard split, wallet onboarding, KPI/3D/market/mortgage sections, procedural Hong Kong model, Sepolia validation.
-2. **Phase 2 (complete)** — region intelligence card, bank-style mortgage drawer, browser deployment, and rule-based risk analytics.
-3. **Phase 3 (in progress)** — `/spatial` holographic-map route is live and loads a real Blender-exported GLB; further asset refinement is optional.
-4. **Phase 4 (complete)** — regulatory analysis, Node test suite + CI, and documentation refresh. A V2 collateralised contract was *considered* but is roadmap-only and not implemented.
-
-## Current limitations
-
-- V1 is an uncollateralised application registry; no funds are lent, escrowed or recovered (`docs/CONTRACT_NOTES.md`). Owner approval/rejection is centralized demo admin control.
-- The V2 collateralised contract is roadmap-only and not implemented; V1 ABI and bytecode remain frozen.
-- Market figures are seeded demo data in `regionData.ts`; portfolio metrics are read live from the deployed V1 registry when configured, but there is no external price feed.
-- The dashboard map uses procedural polygons/towers, not GIS-accurate boundaries; the `/spatial` page uses a Blender-exported GLB with named region roots, also not a survey-accurate geospatial model (see `docs/REGION_DATA.md`).
-- The 70% LTV figure matches the HKMA headline limit standardised on 16 Oct 2024, but is used here only as a **demo reference threshold** and is not enforced on chain (`docs/REGULATORY.md`).
-- No Solidity runtime test framework (Hardhat/Foundry) is installed; Node tests cover pure mortgage math and static contract/ABI guardrails, and `npm run verify:contract` guards against binding drift (`DESIGN.md` section 7).
-- Analytics/ML artifact is deterministic and demo-only, with a naive-vs-linear holdout and rule-risk validation (`docs/ANALYTICS_ML.md`); no robust predictive claim.
-- Some placeholder files under `src/` are intentionally empty and unused.
-- A Vite chunk-size warning from Three.js is expected during build and does not block rendering.
+- HKD debt is an internal ledger: no fiat, stablecoin, ERC-20 or title-deed NFT is transferred.
+- Oracle prices are seeded/owner-updated integers with a freshness window, not an external market feed.
+- Monthly payment uses a simple-interest approximation on chain; the TS `calculateRepayment` amortisation is the pre-signature preview reference.
+- No KYC/AML, sanctions screening, PIA, legal memo, APR disclosure or complaint channel is implemented (see `docs/REGULATORY.md`).
+- Liquidation is a teaching mechanism for testnet ETH collateral, not legal foreclosure on a Hong Kong property.
+- Three.js produces a large JS chunk warning; it is expected and non-blocking.
 
 ## Documentation
 
-- `PLAN.md` — phased roadmap and current phase
-- `DESIGN.md` — architecture, data flow, retrospective, scalability and threat model
-- `docs/WEB3.md` — wallet/network contract
-- `docs/REGION_DATA.md` — procedural dashboard map vs the `/spatial` GLB
-- `docs/UI_STATES.md` — expected UI states for wallet and region interactions
-- `docs/CONTRACT_NOTES.md` — V1 scope, threat table and roadmap proposals
-- `docs/REGULATORY.md` — Hong Kong regulatory mapping, enforcement and compliance register
-- `docs/ANALYTICS_ML.md` — deterministic demo EDA/baseline analytics, limitations
-- `docs/WHITE_SCREEN_FIX_HANDOFF.md` — notes from a prior white-screen investigation
+- `PLAN.md` — phased roadmap
+- `DESIGN.md` — architecture, challenges, scalability, threat model
+- `docs/FINAL_REPORT.md` — graded report and evidence index
+- `docs/DEMO_RUNBOOK.md` — step-by-step live demonstration
+- `docs/WEB3.md` — wallet/network and V2 call flow
+- `docs/REGION_DATA.md` — procedural map vs GLB
+- `docs/UI_STATES.md` — wallet and transaction states
+- `docs/CONTRACT_NOTES.md` — V1 history + V2 specification and threat table
+- `docs/REGULATORY.md` — Hong Kong regulatory mapping and compliance register
+- `docs/ANALYTICS_ML.md` — deterministic EDA/baseline analytics

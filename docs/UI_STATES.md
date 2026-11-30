@@ -1,65 +1,78 @@
 # UI_STATES.md
 
-## Wallet Disconnected / session not restored
-- Show `Connect Wallet` button
-- Disable `Apply Mortgage (借錢)` button
-- Network pill still visible
-- On load, the Web3 layer is specified to attempt a silent reconnect from previously
-  authorised accounts (verify the wiring in `src/context/Web3Context.tsx` for a given
-  build); no banner is shown if there are none
+## Wallet disconnected / session not restored
 
-## MetaMask Missing
-- Show red neon banner:
-  "MetaMask not detected. Please install MetaMask."
-- Keep all protected actions disabled
+- Show `Connect Wallet` button.
+- Disable application, deposit, borrow, repay, approval and liquidation actions.
+- On load, attempt silent reconnect from previously authorised accounts; no banner if none.
 
-## Wrong Network
-- Show warning/error banner:
-  "Wrong network detected. Please switch to Sepolia Testnet."
-- Attempt auto-switch; on code `4902`, offer to add Sepolia
-- `chainChanged` re-runs the Sepolia check continuously; merely displaying the new chain
-  is not enough
-- If rejected, keep UI in protected state — `isConnected` stays false until the chain ID
-  is `0xaa36a7`
+## MetaMask missing
 
-## Wallet Connected
-- Show truncated address and Sepolia ETH balance
-- Enable `Apply Mortgage (借錢)` trigger
-- If accounts are cleared or changed, refresh address/balance and fall back to the
-  disconnected state
+- Red banner: "MetaMask not detected. Please install MetaMask."
+- All protected actions stay disabled.
 
-## Contract Address States
-- **Not deployed:** drawer shows "Contract not deployed on Sepolia" with a `Deploy` link to `/deploy`
-- **Invalid / wrong chain / no bytecode:** show the validation reason from
-  `validateDeployedContractAddress` (`src/lib/contract.ts:356-385`); do not mark the
-  contract as ready
-- **Ready:** drawer shows "Contract ready" with the truncated address; submission is
-  enabled only when connected on Sepolia with a signer
+## Wrong network
 
-## Region Selected
-- Highlight selected region in the card, top-bar search and 3D scene
-- Open the right-side analysis card (`RegionInfoCard` on `/spatial`, market card and
-  risk snapshot on `/dashboard`) — **implemented, not future work**
-- Propagate the selection into the mortgage drawer
+- Warning banner: "Wrong network detected. Please switch to Sepolia Testnet."
+- Attempt auto-switch; on code `4902`, offer to add Sepolia.
+- `chainChanged` re-runs the Sepolia check; `isConnected` stays false until chain ID is `0xaa36a7`.
+- Rejecting the switch keeps the protected state.
 
-## Mortgage Drawer
-- Show free-input loan, saleable-area slider, income, tenor, optional down payment
-- Show monthly repayment, DSR, LTV, total repayment/interest and rule-based risk band
-- The 70% LTV marker is a **demo reference threshold** for a warning only — not an HKMA
-  rule claim and not enforced on chain
-- Before signing, show the disclosure note that the loan is not constrained by the
-  simulated appraisal in V1
-- After submission, show the app ID (parsed from `ApplicationSubmitted`), gas spent and
-  an Etherscan link; label collateral text as preview/narrative only
+## Wallet connected
 
-## Page Layout Principle
-The application should behave like a structured commercial fintech website,
-not a debug overlay on top of a blank canvas.
+- Show truncated address, Sepolia ETH balance and chain state.
+- Enable protected actions only when the configured contract is ready.
+- `accountsChanged` refreshes address/balance; clearing accounts returns to disconnected state.
 
-Required primary sections:
-1. Hero / product intro (`/`)
-2. Wallet onboarding
-3. Spatial visualization (procedural on `/dashboard`, GLB on `/spatial`)
-4. Market intelligence / trend / portfolio analytics
-5. Mortgage CTA / application flow
-6. Deploy console (`/deploy`)
+## Contract address states
+
+- **Not deployed:** drawer shows "Contract not deployed on Sepolia" with a `/deploy` link.
+- **Invalid / wrong chain / no bytecode / wrong runtime identity:** show the validation reason; do not mark ready.
+- **Ready:** show "Contract ready" with truncated address only after async validation succeeds.
+
+## Region selection
+
+- Highlight the region in the card, top-bar search and 3D scene/GLB.
+- Open the analysis card (`RegionInfoCard` on `/spatial`, market/risk cards on `/dashboard`).
+- Propagate selection into the mortgage drawer.
+
+## Mortgage drawer
+
+- Show free-input loan, saleable-area slider, income, tenor and down payment.
+- Preview monthly repayment, DSR, LTV, health factor, total interest and +100/+200 bps shocks.
+- Label the 70% LTV/50% DSR values as enforced **demo policy parameters**, not full HKMA compliance.
+- Show derived oracle valuation and freshness; the contract reads its own oracle.
+- Before signing, disclose that the HKD loan is internal accounting and no fiat/NFT is transferred.
+
+## Submission and receipt
+
+- `submitting`: disable actions, show spinner and keep the tx hash if available.
+- `error`: show user-facing revert reason; if a tx was sent, include its hash and Etherscan link.
+- `done`: show app ID, valuation, LTV, DSR, risk score, gas, Etherscan link and tx hash.
+- A missing app ID or zero gas must be labelled "unavailable", never rendered as a successful value without qualification.
+
+## Owner console (`/deploy`)
+
+- Show owner address, oracle address, paused state, current rate/threshold parameters and oracle freshness.
+- Pending applications can be approved or rejected with a reason code.
+- Oracle update form: HKD/ETH (18-decimal WAD) and three region prices.
+- Risk parameter update form with bounded inputs.
+- Unhealthy active loans display a Liquidate action; the liquidator supplies debt repayment in ETH.
+
+## Collateral and loan states
+
+- After approval, borrower sees required collateral in ETH from `requiredCollateralWei(appId)`.
+- Insufficient available collateral disables `Draw Simulated Loan` with an inline reason.
+- Active loan shows principal, debt, accrued interest, collateral value and health factor.
+- Repay ETH form validates amount > 0 and <= available ETH; full repayment unlocks collateral.
+- Liquidated application is terminal; no borrow/repay actions remain.
+
+## Portfolio analytics
+
+- Show loading on initial read, not the "not deployed" empty state.
+- Show inline error if validation or Multicall3 read fails.
+- Disclose that metrics come from up to 50 paginated on-chain rows and that "TVL" is internal HKD accounting, not escrowed funds.
+
+## Page layout principle
+
+The app must behave like a structured commercial fintech product, not a debug overlay. Required sections: hero, wallet onboarding, spatial visualization, market/trend/portfolio analytics, mortgage flow and deploy console.

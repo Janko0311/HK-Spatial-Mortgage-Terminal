@@ -1,49 +1,59 @@
-# plan.md - Phased Execution Roadmap
+# PLAN.md — Phased Execution Roadmap
 
 ## Phase 1: Cyber HUD Shell & Sepolia Wallet Integration (COMPLETE)
 
-- [x] Build a commercial-ready fintech landing page shell
-- [x] Separate the UI into:
-  - [x] Hero / wallet onboarding section
-  - [x] KPI / overview section
-  - [x] 3D spatial visualization section
-  - [x] Market intelligence section
-  - [x] Mortgage CTA / drawer section
-- [x] Keep MetaMask + Sepolia validation with user-facing errors
-- [x] Keep procedural Hong Kong 3D model for Phase 1
+- [x] Commercial-ready fintech landing page shell
+- [x] Hero / wallet onboarding, KPI overview, 3D spatial, market intelligence and mortgage CTA sections
+- [x] MetaMask + Sepolia validation with user-facing errors
+- [x] Procedural Hong Kong 3D model for the dashboard
 
----
+## Phase 2: Interactive Region Cards & Mortgage Flow (COMPLETE)
 
-## Phase 2: Interactive Region Cards & Bank-Grade Mortgage Flow (COMPLETE)
+- [x] Region Intelligence Card and region selection from card, search and 3D scene
+- [x] Bank-style mortgage drawer with free inputs, live repayment/DSR/LTV and stress scenarios
+- [x] Browser deployment via MetaMask, no secrets in repo
+- [x] Rule-based risk analytics and portfolio metrics
 
-- [x] **2.1 Region Intelligence Card**
-- [x] **2.2 Bank-Style Mortgage Application Drawer/Modal** (free-input loan, live repayment/DSR, on-chain receipt)
-- [x] **2.3 Sepolia Contract Deployment** (browser deploy via MetaMask, no secrets; user-authorized override of the previous locked boundary)
-- [x] **2.4 Rule-Based Risk Analytics** (LTV, health factor, amortisation, +100/+200 bps shocks, portfolio metrics)
+## Phase 3: Spatial View & Blender MCP Asset Upgrade (COMPLETE)
 
----
+- [x] `/spatial` route with synced region search and selection
+- [x] Blender-exported `public/models/hk_hologram_map.glb` loaded by `HologramMap.tsx`
+- [x] `/dashboard` deliberately keeps the lightweight procedural map
+- [x] Binding drift guard with solc 0.8.26 and CI
 
-## Phase 3: Spatial View & Blender MCP Asset Upgrade (IN PROGRESS)
+## Phase 4: Compliance, Testing & Documentation (COMPLETE)
 
-- [x] **3.0 Spatial route (`/spatial`)** — dedicated holographic-map page with synced region search and selection
-- [x] **3.1 Terrain & Landmark Modeling** — Blender-exported `public/models/hk_hologram_map.glb` is present and loaded on `/spatial` via `HologramMap.tsx` (`useGLTF`, named region roots)
-- [x] **3.2 Export & Replace** — `/spatial` uses the GLB instead of the procedural landmass/towers; `/dashboard` deliberately keeps the lightweight procedural map
-- [ ] **3.3 Optional asset polish** — further Blender refinement of terrain/landmarks is not required for the demo
-- [x] **3.4 Binding drift guard** — `npm run verify:contract` recompiles V1 with solc 0.8.26 `--optimize` and fails on ABI/bytecode mismatch; wired into CI (`scripts/verify-contract.mjs`)
+- [x] `docs/REGULATORY.md`: HKMA, Cap. 163, AMLO/SFC VASP/VATP, PDPO, consumer duties, compliance register and source log
+- [x] Node test suite + CI (`npm test`, typecheck, contract verification, build, analytics)
+- [x] Deterministic EDA/baseline/rule-risk analytics artifact (`docs/ANALYTICS_ML.md`)
+- [x] Challenge retrospective and L2/gas scalability report (`DESIGN.md`)
+- [x] White-screen/dev-server incident notes and recurrence guards
 
----
+## Phase 5: V2 Collateralised DeFi Mechanics (COMPLETE — pending live redeploy)
 
-## Phase 4: A-Grade Compliance, Testing & Documentation (COMPLETE)
+- [x] `contracts/SpatialMortgageV2.sol`: oracle-derived valuation, LTV/DSR caps, bounded inputs
+- [x] Owner approval/rejection with actor and reason/event enrichment
+- [x] ETH collateral deposit/withdrawal, simulated loan draw, internal debt ledger
+- [x] Interest accrual, ETH repayment, collateral unlock and 120% liquidation
+- [x] Two-step ownership, oracle role, pause, bounded parameter updates, pagination
+- [x] Regenerated V2 ABI/bytecode bindings and drift guard
+- [x] Frontend: deploy console owner flow, drawer deposit/borrow/repay, live portfolio refresh
+- [ ] User action: deploy V2 from `/deploy` with MetaMask and record the new address/tx hashes in `docs/FINAL_REPORT.md`
 
-- [x] **4.1 Regulatory analysis** — `docs/REGULATORY.md` maps HKMA, Cap. 163, AMLO/SFC VASP/VATP, PDPO, consumer duties, enforcement, and an owned compliance register
-- [x] **4.2 Node test suite + CI** — `npm test` (18 tests: 7 in `tests/mortgage.test.mjs`, 6 in `tests/contract.test.mjs`, 5 in `tests/wallet.test.mjs`) plus `npm run verify:contract` in `.github/workflows/ci.yml`
-- [x] **4.3 V2 concepts documented as roadmap, not implemented** — there is **no** `contracts/SpatialMortgageV2.sol`; oracle, title-NFT escrow, foreclosure and production controls are labelled proposals in `docs/CONTRACT_NOTES.md`
-- [x] **4.4 Documentation refresh (this change)** — README, PLAN, AGENTS, DESIGN, CONTRACT_NOTES, WEB3, UI_STATES, REGION_DATA and REGULATORY match the shipped code
-- [x] **4.5 Post-audit hardening** — error boundary, lazy `/spatial`, GLB preload removal, Web3 session lifecycle, input/address guards, deterministic region mesh, and no false HKMA/escrow claims
+## Phase 6: A-Grade Evidence Pack (IN PROGRESS)
 
-### Explicitly not in scope / future work
+- [x] `docs/FINAL_REPORT.md` consolidates rubric evidence, challenges, regulation, analytics and scalability
+- [x] `docs/DEMO_RUNBOOK.md` gives a fail-safe live demo and viva script
+- [x] Docs line references and stale V1 claims corrected for the V2 build
+- [ ] Capture Sepolia receipts/gas numbers into `docs/FINAL_REPORT.md`
+- [ ] Attach route screenshots/GIF and CI/analytics logs before submission
+- [ ] Complete legal/PIA/privacy evidence listed in `docs/REGULATORY.md`
+- [ ] Add real dataset/model card if targeting an A in MILO (d)
 
-- Collateralised V2 contract, real oracle, title-NFT escrow, foreclosure (roadmap proposals only)
-- Solidity unit tests and a deployed-contract integration test (today: pure-math tests plus offline ABI/bytecode structural checks)
-- Production KYC/AML, sanctions screening, PDPO controls and licensing (see the compliance register in `docs/REGULATORY.md`)
-- Machine-learning risk scoring (current score is deterministic rule-based; see `DESIGN.md` section 8)
+## Explicitly not in scope / future work
+
+- Fiat/stablecoin settlement, ERC-721 title-deed escrow and legal foreclosure
+- KYC/AML, sanctions screening and production compliance controls
+- Subgraph/indexer for portfolio data beyond the paginated on-chain view
+- Trained ML default model with real outcomes, AUC/KS, fairness and drift monitoring
+- Hardhat/Foundry runtime test harness (current tests are Node reference/static guards plus live Sepolia UAT)

@@ -18,8 +18,8 @@ Both maps use the same region keys and stay in sync with the rest of the UI.
 
 ## Region keys and seeded data
 `RegionKey` is fixed to `hong-kong-island`, `kowloon`, `new-territories`
-(`regionData.ts:1`); `REGION_TO_ENUM` maps them to `0/1/2` for the contract
-(`src/lib/contract.ts:387-391`). `REGION_MARKET_DATA` (`regionData.ts:53-138`) holds the
+(`regionData.ts:1`); `REGION_TO_ENUM` maps them to `0/1/2` for the V2 contract enum
+(`src/lib/contract.ts`). `REGION_MARKET_DATA` (`regionData.ts:53-138`) holds the
 demo price/sq.ft., mortgage rate, trend arrays and demand signals used by the market
 card, trend chart and the drawer's simulated appraisal. All figures are fictional demo
 data, not an external feed.

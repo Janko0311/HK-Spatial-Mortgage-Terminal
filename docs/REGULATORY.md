@@ -36,14 +36,14 @@ using only self-reported, obviously fictional HKD figures and a testnet wallet.
 
 | Regime / authority | Why it is relevant | Status in this repo | Required before production |
 | --- | --- | --- | --- |
-| **HKMA mortgage supervision** (Banking Ordinance, Supervisory Policy Manual) | Since 16 Oct 2024 the HKMA's countercyclical measures standardise the maximum LTV ratio at **70%** and the DSR limit at **50%** for the covered property mortgage loans; the maximum tenor is 30 years (15 for car parks). Earlier differentiated caps were replaced, and AIs still apply credit risk management, valuation and stress testing under the SPM. | `MortgageDrawer.tsx` uses a **70% reference LTV only as a UI warning** (`LTV_CAP_PERCENT` at `:50`, comparison at `:168-169`, warning block at `:540-548`); `src/lib/mortgage.ts` computes health factor and DSR; neither is enforced on chain in V1. | Replace the hardcoded reference with a policy engine parameterised by property class, occupancy, loan purpose, borrower obligations and effective date; add tenor and DSR limits plus rate-shock stress testing (`rateShockScenarios`) to the approval workflow; document the applicable SPM module and version. |
-| **Money Lenders Ordinance (Cap. 163)** | Licensing and advertising/disclosure requirements for persons carrying on a money-lending business. A peer-to-peer or DAO lender may fall in scope even without a bank. | Not applicable to a testnet demo; no funds are lent (`docs/CONTRACT_NOTES.md:69-89`). | Obtain legal advice on whether the protocol operator, DAO or liquidity providers are "money lenders"; implement disclosure of APR, fees and total cost of credit before drawdown. |
-| **AMLO (Cap. 615) — VASP / VATP** | Virtual asset service providers and virtual asset trading platforms must be licensed by the SFC when providing covered services in Hong Kong. Tokenised collateral, secondary transfer of loan notes, or an exchange-like matching engine can trigger this. | No token transfer, no matching engine, no custody (`SpatialMortgage.sol` holds no assets). | If V2 issues or trades transferable tokens, determine licensing scope early; restrict access by jurisdiction; integrate a licensed VATP for any secondary market. |
-| **Securities and Futures Ordinance (Cap. 571)** | A tokenised title deed or fractional loan participation may be a "security" depending on its legal and economic substance. | `docs/CONTRACT_NOTES.md` "Roadmap / not implemented" section describes an ERC-721 deed + SPV wrapper as a **proposal only**; no token exists. | Obtain a legal opinion on the token's characterisation; if it is a security, involve SFC-licensed intermediaries and observe offering restrictions. |
-| **Stablecoin regime (Stablecoins Ordinance, Cap. 656 / HKMA)** | The Stablecoins Ordinance came into effect on **1 Aug 2025**. Issuing a specified stablecoin in Hong Kong, or offshore where it references HKD, is a regulated stablecoin activity requiring a licence unless exempt. | No stablecoin is used; all HKD figures are integers in state. | Use only a licensed stablecoin issuer or keep debt as non-transferable internal accounting units; if a HKD stablecoin is introduced, verify issuer licensing and AML/CFT guidance. |
-| **PDPO (Cap. 486)** | Wallet address + monthly income + property value is personal data. Blockchain records are permanent and publicly readable. | `submitApplication` writes income and property value to public Sepolia state (`SpatialMortgage.sol:114-127`); `getUserApplicationIds` is world-readable (`:182-184`). | Do not put raw income/valuation on chain in production — store a hash or an attestation reference; disclose purposes, retention and recipients; provide a lawful basis and deletion strategy for off-chain records. |
-| **Consumer protection / unfair terms** | Transparent pricing, fee disclosure, affordability assessment and complaints handling. | Drawer shows full repayment, interest and DSR before submission (`MortgageDrawer.tsx:412-574`); labelled "simulated" throughout. | Add a standardised disclosure summary, a clearly identified complaint channel, and prohibit dark patterns in the approval flow. |
-| **Sanctions / AML screening** | Screen counterparties and prevent sanctioned addresses from borrowing or liquidating. | None; anyone with a wallet can call `submitApplication`. | Add address screening before approval and before liquidation; maintain an audit trail of decisions and overrides. |
+| **HKMA mortgage supervision** (Banking Ordinance, Supervisory Policy Manual) | Since 16 Oct 2024 the HKMA's countercyclical measures standardise the maximum LTV ratio at **70%** and the DSR limit at **50%** for covered property mortgage loans; maximum tenor is 30 years (15 for car parks). Earlier differentiated caps were replaced, and AIs still apply credit risk management, valuation and stress testing under the SPM. | V2 enforces bounded **demo policy parameters** on chain: `maxLtvBps = 7000`, `maxDsrBps = 5000`, `maxTenorYears = 30`, derived from an owner-updated oracle. These are not full HKMA compliance: no property class, occupancy, obligations, MIP exceptions or versioned effective dates. | Replace the parameters with a policy engine keyed by property class, occupancy, purpose, obligations and effective date; add revaluation triggers and documented stress testing; cite the applicable SPM module and version. |
+| **Money Lenders Ordinance (Cap. 163)** | Licensing and advertising/disclosure requirements for persons carrying on a money-lending business. A peer-to-peer or DAO lender may fall in scope even without a bank. | No fiat/stablecoin is disbursed; V2 keeps an internal HKD debt ledger and holds Sepolia ETH collateral only (`SpatialMortgageV2.sol`, `borrow`/`repayETH`). This is still a teaching simulation, not a licence claim. | Obtain legal advice on whether the operator/DAO/LPs carry on money lending; implement APR, fee and total-cost disclosure before drawdown. |
+| **AMLO (Cap. 615) — VASP / VATP** | VASPs and VATPs must be licensed by the SFC when providing covered services in Hong Kong. Tokenised collateral, secondary transfer of loan notes, or an exchange-like matching engine can trigger this. | No transferable token, matching engine or custody service exists. V2 custodies testnet ETH as collateral under a borrower-specific ledger; no secondary market. | If a transferable loan/title token is introduced, determine licensing scope early; geo-fence; use a licensed VATP for any secondary market. |
+| **Securities and Futures Ordinance (Cap. 571)** | A tokenised title deed or fractional loan participation may be a "security" depending on substance. | No ERC-721 deed, SPV token or loan participation exists. `docs/CONTRACT_NOTES.md` records title-NFT escrow as a future proposal only. | Obtain a legal characterisation opinion before tokenisation; involve SFC-licensed intermediaries where required. |
+| **Stablecoin regime (Cap. 656 / HKMA)** | The Stablecoins Ordinance came into effect on **1 Aug 2025**. Issuing a specified stablecoin in Hong Kong, or offshore where it references HKD, is regulated unless exempt. | No stablecoin is used; HKD values are non-transferable internal integers and the debt balance is not a token. | Keep debt non-transferable or use a licensed issuer; verify issuer licensing and AML/CFT guidance if an HKD stablecoin is introduced. |
+| **PDPO (Cap. 486)** | Wallet address + monthly income + property value/area is personal data. Blockchain records are permanent and publicly readable. | `SpatialMortgageV2.submitApplication` stores income, area, derived valuation, LTV/DSR and risk score on public Sepolia; paginated reads are world-readable. Figures are fictional. | Do not put raw borrower data on chain in production — store hashes/attestations; publish a privacy notice, retention schedule and lawful basis. |
+| **Consumer protection / unfair terms** | Transparent pricing, fee disclosure, affordability assessment and complaints handling. | Drawer previews repayment, interest, DSR, LTV, health factor and stress; V2 enforces LTV/DSR caps; there are no fees/APR because no money is lent. | Add a standardised disclosure statement, complaints channel/SLA and vulnerable-borrower policy. |
+| **Sanctions / AML screening** | Screen counterparties and prevent sanctioned addresses from borrowing or liquidating. | None; anyone with a wallet can apply, deposit collateral or liquidate. V2 emits actor/applicant data to support a future screening workflow. | Add address screening before approval, borrow and liquidation; retain decision logs and overrides. |
 
 ---
 
@@ -139,10 +139,11 @@ operating model for a production version is:
 | **Sanctions screening** | Screen against **UN**, **OFAC** and **HKSAR** lists at onboarding and on an ongoing basis; include address/entity screening where a wallet is the counterparty. | Compliance ops / Screening vendor |
 | **Travel Rule** | For covered virtual asset transfers, obtain and transmit originator/beneficiary information; only relevant if a licensed VATP or transferable VA is in scope. **Verify current SFC requirements.** | MLCO / VATP partner |
 
-**Demo status:** none of these controls exist. `submitApplication`
-(`SpatialMortgage.sol:98-132`) is permissionless and writes self-reported figures; the
-only checks are `downPaymentPercent <= 100`, positive income, tenor and loan (`:106-109`).
-That is precisely why the product is documented as a simulation, not a lending service.
+**Demo status:** none of these controls exist. `SpatialMortgageV2.submitApplication`
+is permissionless and stores wallet-linked financial figures on public Sepolia. The
+contract adds bounded LTV/DSR/tenor/area checks and emits actor/applicant data, but that
+is financial underwriting, not CDD/EDD or sanctions screening. The product is therefore
+documented as a teaching simulation, not a lending service.
 
 ---
 
@@ -215,18 +216,15 @@ self-occupation, the DSR limit is **50%**, and the HKMA mortgages page (revised 
 2026) states a 30-year maximum tenor (15 years for car parks). Earlier differentiated
 LTV caps applied before that change but were replaced.
 
-The 70% in this codebase therefore matches the current headline limit, but the UI still
-calls it a **demo reference threshold** because the app is not an authorised institution
-and implements only a simplified LTV warning, not the full HKMA framework (DSR limit,
-tenor, valuation source, occupancy, net-worth-based lending, Mortgage Insurance Programme
-exceptions and stress testing). Cap-like phrasing that implied an escrow or an on-chain
-enforced cap was removed from `MortgageDrawer.tsx`; the drawer now says no escrow exists
-in V1.
+The 70% in this codebase matches the current headline limit and is now an **on-chain demo
+policy parameter** (`maxLtvBps = 7000` in `SpatialMortgageV2.sol`), paired with a 50% DSR
+cap and a 30-year tenor cap. It is still not full HKMA compliance: there is no property
+class, occupancy, obligations, net-worth-based lending, Mortgage Insurance Programme
+exception or versioned effective-date policy table. The drawer and docs label these as
+teaching parameters, and no legal title escrow exists.
 
-**Read every "70%" in this project as a simulated reference threshold for the demo only.**
-It is consistent with the current HKMA headline, but no production policy should be
-derived solely from the constant at `MortgageDrawer.tsx:50`; a real system needs the
-versioned policy table described in section 10.
+**Read every "70%" in this project as a bounded simulation parameter, not a production
+HKMA determination.** A real system needs the versioned policy table described in section 10.
 
 ---
 
@@ -234,25 +232,23 @@ versioned policy table described in section 10.
 
 These are real, reviewable choices already in the code — useful talking points for the viva:
 
-- **No real underwriting or disbursement.** `SpatialMortgage.sol` only records applications;
-  `approveApplication` (`:138-149`) changes status, not ownership of funds. This avoids
-  creating an unlicensed lending business in the demo.
-- **No personal-data optimisation.** Figures are deliberately fictional and amounts are
-  free-form, so no borrower's real financial position is inferable.
-- **Pre-contractual disclosure.** `MortgageDrawer.tsx:412-574` shows monthly repayment,
-  total interest, DSR, LTV and collateral status *before* the transaction is signed.
-- **Risk transparency.** `RiskAnalyticsPanel.tsx` labels its score "rule-based" and
-  "not a credit decision", and `rateShockScenarios` exposes +100/+200 bps affordability
-  stress — the same category of analysis HKMA expects from lenders. The score is a
-  deterministic threshold function (`src/lib/mortgage.ts:184-242`), not a trained model.
-- **Immutable audit trail.** Every status change emits an event
-  (`ApplicationSubmitted`, `ApplicationApproved`, `ApplicationRejected`,
-  `ApplicationCancelled`) with timestamps on the indexed record, supporting a compliance
-  audit log (`SpatialMortgage.sol:56-74`).
-- **Access control.** `onlyOwner` (`:76-79`) gates approval/rejection; `onlyApplicant`
-  (`:81-84`) gates cancellation, providing a basic segregation of duties in the
-  simulation. It is not production-grade segregation (see the threat analysis in
-  `DESIGN.md`).
+- **Bounded on-chain underwriting, no disbursement.** `SpatialMortgageV2.submitApplication`
+  derives valuation from an owner-updated oracle and enforces LTV/DSR/tenor bounds;
+  `borrow` opens only an internal HKD debt ledger. No fiat or token is lent.
+- **Simulation-only personal data.** Figures are deliberately fictional; production must
+  replace raw income/valuation with hashes/attestations (`docs/CONTRACT_NOTES.md`).
+- **Pre-contractual disclosure.** `MortgageDrawer` shows repayment, interest, DSR, LTV,
+  health factor and +100/+200 bps stress before each signature, and labels the HKD loan
+  as internal accounting.
+- **Risk transparency.** `RiskAnalyticsPanel` labels its score rule-based and not a credit
+  decision; V2 stores a bounded rule score derived from LTV/DSR bands. No trained model
+  is claimed.
+- **Enriched audit trail.** Application, collateral, loan, repayment, liquidation, oracle
+  and parameter events carry actors, amounts, timestamps and reason codes, supporting a
+  compliance audit log without trusting the frontend.
+- **Access control.** Owner/oracle roles, two-step ownership, pause and applicant guards
+  provide basic segregation for the demo. This is not a multisig or a KYC-controlled
+  process (see `DESIGN.md` section 6).
 
 ---
 
@@ -272,16 +268,16 @@ promises.
 | 4 | No sanctions screening | UN/OFAC/HKSAR list screening at onboarding, approval and liquidation; periodic re-screen | Compliance ops | M1–M2 | Vendor configuration export; screening log; false-positive adjudication SOP |
 | 5 | No STR/SAR process | Reporting workflow, tipping-off training, escalation matrix | MLCO + Legal | M2 | Signed SOP; training attestations; tabletop drill record |
 | 6 | No retention schedule | Per-field retention/AML record schedule; deletion or anonymisation jobs | DPO + Compliance ops | M2 | Approved schedule; job logs; retention test report |
-| 7 | Raw income/value on public chain | Replace with hash/attestation reference; off-chain encrypted store with access control | Engineering lead + DPO | M2 | Contract diff/ABI update; storage encryption review; sample record showing no raw PII on chain |
+| 7 | Raw income/valuation on public chain | Replace with hash/attestation reference; off-chain encrypted store with access control | Engineering lead + DPO | M2 | Contract diff/ABI update; storage encryption review; sample record showing no raw PII on chain |
 | 8 | No PIA / privacy notice | PIA covering DDP1–DDP6, purposes, recipients, transfers; published privacy notice | DPO | M1–M2 | Signed PIA; notice published; DDP5 transparency checklist |
 | 9 | s.33 / cross-border transfer unassessed | Confirm commencement status; processor contracts and transfer controls regardless | Legal counsel + DPO | M2 | Written confirmation of current s.33 status; data-flow map; processor DPAs |
 | 10 | No breach process | Incident runbook with PCPD notification decision tree and evidence preservation | Security lead + DPO | M2 | Runbook; tabletop exercise report; contact list verified |
-| 11 | Arbitrary approved loan / owner key risk | Multisig + timelock, bounded approval rule, documented override log, ownership rotation procedure | Protocol owner + Security lead | M2 | Audited contract report; multisig configuration; override log sample |
-| 12 | Simplified LTV warning mistaken for full policy | Policy engine parameterised by property class/occupancy/obligations/loan purpose with versioned effective dates; add DSR and tenor limits; UI wording fixed | Product owner + Legal counsel | M1–M2 | Policy table + version history; UI screenshot with "reference threshold" wording; test vectors for 70%/50%/30yr rules |
+| 11 | Owner/oracle key risk | Multisig + timelock, bounded approval rule, documented override log, ownership rotation procedure | Protocol owner + Security lead | M2 | Audited V2 report; multisig configuration; override log sample |
+| 12 | Bounded demo policy mistaken for full HKMA policy | Policy engine parameterised by property class/occupancy/obligations/loan purpose with versioned effective dates; revaluation triggers; UI wording fixed | Product owner + Legal counsel | M1–M2 | Policy table + version history; UI screenshot with "demo parameter" wording; test vectors for 70%/50%/30yr rules |
 | 13 | No APR/fee disclosure | Standardised disclosure statement and total-cost calculation before signature | Product owner + Legal counsel | M2 | Signed-off disclosure template; UI screenshot; calculator test vectors |
 | 14 | No complaints channel/SLA | Published channel, 2-day acknowledgement / 14-day response target, escalation and log | Support lead + Compliance | M1–M2 | Published contact page; complaint log with SLA metrics; escalation SOP |
 | 15 | Vulnerable-borrower treatment | Fair-treatment policy, plain-language copy, human review path, no dark patterns | Product owner + Compliance | M2 | Policy document; UX review record; override statistics |
-| 16 | No contract drift gate | Compile `SpatialMortgage.sol` and compare generated ABI/bytecode with `src/lib/contract.ts` in CI | Engineering lead | M1 | Passing CI job with drift check; failure demo on a purposely changed source |
+| 16 | Contract drift gate | Compile `SpatialMortgageV2.sol` with solc 0.8.26 `--optimize + viaIR` and compare ABI/bytecode/runtime hash with `src/lib/contract.ts` in CI via `npm run verify:contract` | Engineering lead | M1 | Passing CI job with drift check; failure demo on a purposely changed source |
 | 17 | No regulatory version control | Quarterly review of Cap. 163, Cap. 615, Cap. 486, Cap. 362, SFC VATP Guidelines and HKMA SPM | Legal counsel + MLCO | M3 | Dated review log with "verify current version" resolutions |
 
 ---
@@ -290,28 +286,28 @@ promises.
 
 | Gap | Why it is acceptable for the demo | What an A-grade production design would add |
 | --- | --- | --- |
-| No KYC/AML or sanctions screening | No real value or customers | On/off-ramp KYC via a licensed provider; address screening; risk-based CDD/EDD; STR/SAR process. |
+| No KYC/AML or sanctions screening | Sepolia-only collateral, fictional borrowers, no customers | On/off-ramp KYC via a licensed provider; address screening before approval/borrow/liquidation; risk-based CDD/EDD; STR/SAR process. |
 | Public income data on chain | Sepolia, fictional figures | Hash or zero-knowledge attestation; off-chain encrypted store under PDPO controls with a retention schedule. |
-| Owner-only approval, no multi-sig | Single demo operator | Multi-sig / timelock, role separation, decision logging and appeal path. |
-| No legal foreclosure process | No collateral exists | SPV legal wrapper, enforceable title NFT, court-supervised or contractually agreed disposal with surplus returned. |
-| "70% LTV" presented as a cap | Clearly marked as a reference in UI and docs | Policy table keyed to property value, occupancy and borrower obligations, with versioning and effective dates. |
-| No APR/fee disclosure standard | No funds lent | Standardised disclosure statement computed from the on-chain rate and fee model. |
+| Owner-only approval, no multi-sig | Single demo operator; V2 adds two-step transfer and separate oracle role | Multi-sig / timelock, role separation, decision logging and appeal path. |
+| No legal foreclosure process | V2 liquidates Sepolia ETH collateral only; no property title or legal claim exists | SPV legal wrapper, enforceable title NFT, court-supervised or contractually agreed disposal with surplus returned. |
+| "70% LTV" as on-chain demo parameter | Bounded simulation parameter, explicitly not full HKMA policy | Policy table keyed to property class, occupancy and borrower obligations, with versioning and effective dates. |
+| No APR/fee disclosure standard | Internal HKD accounting, no funds lent | Standardised disclosure statement computed from the on-chain rate and fee model. |
 | No complaint channel or SLA | No customers | Published channel with measured SLA and AML escalation. |
 
 ---
 
 ## 12. Suggested viva answer (30 seconds)
 
-> "We built the regulatory constraints into the *design narrative* rather than pretending a
-> testnet demo is compliant. The contract deliberately holds no funds and no real personal
-> data, so we are not operating as a money lender or VASP. Where a production system would
-> need HKMA-style LTV and stress testing, we implemented a transparent, rule-based risk
-> panel with a health factor and +100/+200 bps scenarios, and we explicitly label it as a
-> simulation. Our documentation maps each regime — HKMA mortgage policy, Money Lenders
-> Ordinance, AMLO/SFC VASP and VATP licensing, PDPO and consumer disclosure — to what is
-> implemented and what is deferred, with an owned compliance register and an explicit
-> source log. The 70% figure matches the current HKMA headline but is used only as a
-> demo reference threshold, not a full policy engine and not an on-chain constraint."
+> "We built the regulatory constraints into the design narrative rather than pretending a
+> testnet demo is compliant. V2 holds Sepolia ETH collateral as a teaching mechanic, but
+> the HKD loan is internal accounting, no fiat or token is disbursed, and all personal
+> figures are fictional — so we are not operating as a money lender or VASP. The contract
+> enforces bounded 70% LTV, 50% DSR and 30-year demo parameters from an owner-updated
+> oracle, and the UI adds a transparent rule-based risk panel with health factor and
+> +100/+200 bps stress. We explicitly label this as a simulation. Our docs map HKMA
+> mortgage policy, Cap. 163, AMLO/SFC VASP/VATP licensing, PDPO and consumer disclosure
+> to what is implemented and deferred, with an owned register and verified source log.
+> The 70% matches the current HKMA headline but is not a full policy engine."
 
 ---
 
